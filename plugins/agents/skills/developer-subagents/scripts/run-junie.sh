@@ -1,7 +1,16 @@
 #!/bin/sh
-# Runs JetBrains Junie (junie-lite) non-interactively as the developer subagent. Every run starts cold. See ../SKILL.md.
-# Usage: run-junie.sh <worktree> <log name> <task text>
+# Runs JetBrains Junie (junie-lite) non-interactively as the developer subagent. See ../SKILL.md.
+# Usage: run-junie.sh [--resume] <worktree> <log name> <task text>
 set -u
+resume=false
+if [ "${1:-}" = --resume ]; then
+  resume=true
+  shift
+fi
+if [ "$#" -ne 3 ]; then
+  echo "Usage: $0 [--resume] <worktree> <log name> <task text>" >&2
+  exit 2
+fi
 worktree=$1; name=$2; task=$3
 rules="$(dirname "$0")/../developer-rules.md"
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
@@ -9,9 +18,26 @@ mkdir -p "$log_dir"
 log="$log_dir/$name.log"
 rules_text=$(cat "$rules") || exit 1
 cd "$worktree" || exit 1
+if [ "$resume" = true ]; then
+  index="$HOME/.junie/sessions/index.jsonl"
+  if [ ! -r "$index" ]; then
+    echo "Junie session index not found: $index" >&2
+    exit 1
+  fi
+  session=$(jq -r --arg dir "$PWD" 'select(.projectDir == $dir) | .sessionId // empty' "$index") || exit 1
+  session=$(printf '%s\n' "$session" | tail -n 1)
+  if [ -z "$session" ]; then
+    echo "No Junie session found for $PWD" >&2
+    exit 1
+  fi
+  set -- --session-id "$session"
+else
+  set --
+fi
 start=$(date +%s)
 junie --skip-update-check --model junie-lite --system-prompt "$rules_text" \
-  --project "$PWD" --task "$task" >"$log" 2>&1
+  --project "$PWD" "$@" --task "$task" >"$log" 2>&1
 status=$?
 echo "exit $status after $(( $(date +%s) - start ))s log $log"
 tail -60 "$log"
+exit "$status"
