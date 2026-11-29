@@ -19,7 +19,8 @@ fast first pass that needs three rounds loses.
    cheap.
 2. **Another opencode model as a second opinion** on a risky change. Free models come and go: check `opencode models`
    first.
-3. **Junie (`junie-lite`): fallback only.** Every round starts cold, and it has silently dropped a required change.
+3. **Junie (`junie-lite`): fallback only.** It has silently dropped a required change. After a Junie update, re-check
+   model access with a one-line task before assuming only `junie-lite` is available.
 4. Avoid models that stopped without doing the task (`minimax-m3.1-flash-free`).
 5. Re-measure on real work and keep your own record of the results.
 
@@ -27,13 +28,15 @@ fast first pass that needs three rounds loses.
 
 The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules.md) to the task, write the log to
 `$AGENTS_LOG_DIR/<log-name>.log` (default directory `~/.agents/logs`) and print the exit status, duration and log tail.
+Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own log and loop.
 
 - opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path).
   - opencode is often not on PATH (`~/.opencode/bin/opencode`). A review round continues the same session: find it
     with `opencode session list` in the worktree, then
     `opencode run --auto --session <id> --model <model> "<review notes>"`.
-- Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. Every round is a new cold run, so say "one new commit on
-  top; do not amend".
+- Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. For a review round use
+  `scripts/run-junie.sh --resume <worktree> <log-name> "<review notes>"`; say "one new commit on top; do not amend".
+  Resume selects the newest indexed session for that worktree and fails if none exists; it requires `jq`.
 - One worktree per task. Several opencode runs can run in parallel; the models are remote, but the checks they run use
   local CPU and memory.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
@@ -47,6 +50,8 @@ The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules
 - Say "commit, do not push", and the commit message.
 - Point to the project's AGENTS.md and guidelines; the developer follows them too.
 - When a file has a line budget, say which lines the task may change; developers shorten other rules to make room.
+- Put a long brief in a git-ignored file in the worktree (e.g. `.build/brief-<n>.md`) and pass a one-line task telling
+  the developer to read it first; long Junie command-line tasks can crash.
 
 ## Review by evidence
 
@@ -57,6 +62,8 @@ The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules
 - Check your own review notes against the same rules before you send them. A convenient fix you suggest can break a
   rule the task itself stated.
 - Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done.
+- For a read-only Codex reviewer, save `git diff <base>...HEAD > .build/review.diff` and the task brief in the
+  worktree, point it at both, and run heavy checks yourself. Its sandbox may lack network and block git subprocesses.
 - After each run, check that nothing changed outside the worktree: `git status` in other checkouts, new files under
   `~/.local` and `~/.config`, replaced tools or extensions. Revert and report anything you find.
 
@@ -74,7 +81,7 @@ The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules
 ## Keep runs healthy
 
 - A run whose log has not grown for 30 minutes is stuck: kill it by its PID (never by pattern), then resume the
-  session (opencode) or start a new run (Junie).
+  session (opencode or Junie).
 - Check CPU with `ps` for runs that loop on long scripts; time-box exploratory work in the task.
 - Run heavy or real checks yourself (browser suites, workflow runs, dispatches on CI) when the developer or the
   machine cannot.

@@ -1,7 +1,7 @@
 ---
 summary: Measured comparison of developer subagents (opencode models, Junie) and the incidents behind the lead's review rules.
 rules: ../../skills/developer-subagents/SKILL.md
-updated: 2026-11-23
+updated: 2026-11-29
 ---
 
 # Developer subagents: background
@@ -58,3 +58,11 @@ the full browser suite caught regressions the developers' focused runs missed in
   compliance reviewer caught it.
 - **Junie faults:** CSS features no browser supports, a test that tested its own copy of the logic, failures called
   "pre-existing" without running them on the base branch, app behaviour loosened so its own test passed.
+- **Junie sessions:** version 26.11.3 resumed a non-interactive session using its indexed session ID and recalled prior
+  context. Four cold rounds on cg-map #620 took about 65 minutes. Check model access after updates; available models
+  depend on the account.
+- **Long briefs and logs:** a roughly 6 KB Junie task with a 3 KB system prompt segfaulted twice, while a 4 KB task ran.
+  A run that could read its own in-project log looped on its contents. Use ignored brief files and logs outside the project.
+- **Independent review:** a developer launched Codex six times to satisfy a project's review instruction. The lead owns
+  review; developers must not launch agent CLIs. A read-only Codex reviewer may lack network and fail git subprocesses,
+  so provide the saved diff and brief and run heavy checks as lead.

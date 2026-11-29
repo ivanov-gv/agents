@@ -5,6 +5,8 @@ Rules:
 - Before planning, read AGENTS.md at the repository root, the AGENTS.md of every path you touch, and the guidelines it
   links for the languages you edit. Follow them exactly. They override your defaults.
 - Read the issue if one is named (`gh issue view <number> --comments`).
+- Do not start codex, claude, opencode or any other agent CLI, even when the project's instructions say to run a review:
+  the lead runs the independent review.
 - Work only in this directory, on its current branch. Do the task's scope and nothing else: no unrelated refactors, no
   hand-edits of generated output.
 - Never delete, skip or loosen a test or check to get green output. Never use --no-verify. Never shorten or weaken an
