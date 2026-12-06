@@ -1,7 +1,7 @@
 ---
 summary: Measured comparison of developer subagents (opencode models, Junie) and the incidents behind the lead's review rules.
 rules: ../../skills/developer-subagents/SKILL.md
-updated: 2026-11-29
+updated: 2026-12-06
 ---
 
 # Developer subagents: background
@@ -66,3 +66,9 @@ the full browser suite caught regressions the developers' focused runs missed in
 - **Independent review:** a developer launched Codex six times to satisfy a project's review instruction. The lead owns
   review; developers must not launch agent CLIs. A read-only Codex reviewer may lack network and fail git subprocesses,
   so provide the saved diff and brief and run heavy checks as lead.
+- **Unsized steps after a compaction:** the lead briefed a 57-file migration step as "finish everything", with no time
+  box, red list or commit per step. A Codex run stopped three times with partial work, then hit its quota. Junie ran
+  2.5 hours with no commit, including two full browser suites, and the first commit was blocked by a lint hook. The
+  limits were in the lead's own notes, and the summary after compaction kept only the commands. A per-machine Claude
+  Code `PreToolUse` hook on Bash that prints the brief checklist when a runner starts (`run-junie.sh`,
+  `run-opencode.sh`, `codex exec`) puts the limits back in context. It stays outside this plugin (no hooks here).
