@@ -62,6 +62,10 @@ Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own l
 - Check your own review notes against the same rules before you send them. A convenient fix you suggest can break a
   rule the task itself stated.
 - Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done.
+- Recheck the result as the owner will see it. A preview for approval is the build dev will run (see `cicd-general`,
+  approval is artifact identity); after merge, compare dev with the approved artifact and screenshots. A PR claim
+  names the check that proves it on the real artifact.
+- Confirm each new test runs in its project's test target: a test in a directory the target skips proves nothing.
 - For a read-only Codex reviewer, save `git diff <base>...HEAD > .build/review.diff` and the task brief in the
   worktree, point it at both, and run heavy checks yourself. Its sandbox may lack network and block git subprocesses.
 - After each run, check that nothing changed outside the worktree: `git status` in other checkouts, new files under
@@ -77,6 +81,13 @@ Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own l
 - Stopping early, after reading files only.
 - Tools installed, patched or replaced on the machine to get past an error.
 - Extra decision records for a follow-up: ask for an outcome note in the existing one.
+
+## Run setup
+
+- Export the commit identity the project requires (author, co-author) before starting a developer: its commits
+  inherit the environment, and a later re-author is easy to forget.
+- Developers often cannot reach private package registries: run installs and pin bumps yourself, then tell the
+  developer they are done.
 
 ## Keep runs healthy
 
