@@ -42,6 +42,22 @@ Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own l
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
   never a shell `timeout` (it kills the run).
 
+## Size the step
+
+Before the first run of a resumed or compacted session, re-read this skill: a summary keeps the commands, not the
+limits.
+
+- One brief is one step of 30-45 minutes of work. Split a big task before the first run; never brief "finish the
+  rest".
+- Each brief has a time box ("stop within 40 minutes, commit what works, report the rest"), the red list (the exact
+  failing tests from your own run) and one fast check command. The developer never runs the full suite; you run it
+  once before the PR.
+- One commit per step. Review it as soon as it lands, before the next step starts.
+- Hard stop at 60 minutes: kill by PID, review, resume with a narrower brief. No commit after an hour means the step
+  was too big.
+- When a developer stops mid-step (quota, crash), commit or stash its work, then re-split what is left. Handing "the
+  rest" to the next developer as one step repeats the mistake.
+
 ## Write the task
 
 - Name the issue, the files and docs to read, the exact scope, and what is out of scope.
