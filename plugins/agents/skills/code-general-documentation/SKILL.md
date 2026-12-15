@@ -1,17 +1,36 @@
 ---
 name: code-general-documentation
-description: How to write README.md, AGENTS.md/CLAUDE.md and docs/ for a project. Read before creating or editing project documentation or agent instructions.
+description: How to write README.md, AGENTS.md/CLAUDE.md, docs/ and wiki pages for a project. Read before creating or editing project documentation, a wiki or agent instructions.
 ---
 
 # Documentation
 
+## Any document for humans
+
+This covers README.md, docs/ and wiki pages. Show the idea, then expand it, like zooming in on a map. A reader can stop
+at any point and still have the whole picture.
+
+1. **The idea**: what this is and why it matters, in 1-3 sentences.
+2. **The whole**: a short list, a diagram or a sketch of all the parts.
+3. **Shared rules**, if any: what holds for every part.
+4. **Each part**, in the same order as in the whole: what it is and how to tell it's right (a success line, things to
+   check, a limit).
+5. **Exceptions and edge cases** go last, inside their part.
+
+Rules:
+
+- Take the parts and their order from the subject: steps of a journey, stages of work, components from small to large.
+  Do not force one template on different subjects.
+- Before writing a new document that holds product decisions, show the owner the headings in order and the idea behind
+  them. A wrong split is cheap to fix in a list of headings.
+
 ## README.md (for humans)
 
-README is the entry point for anyone reading the project. Structure:
+README is the entry point for anyone reading the project. A typical structure, to adapt to the project:
 
 1. **Title and one-liner** — Project name and a single sentence describing what it does.
-2. **TL;DR / Table of contents** — For long READMEs, start with either a TL;DR summary or a clickable table of contents
-   so readers can jump to relevant sections.
+2. **TL;DR / Table of contents** — All the parts at a glance: a short list or a diagram. For long READMEs, make it a
+   clickable table of contents so readers can jump to relevant sections.
 3. **Requirements / Goals** — What the project must do. Functional and non-functional requirements.
 4. **Solution details** — How the project works: interface, backend, algorithms, deployment. Explain the "why" behind
    non-obvious design decisions.
@@ -30,7 +49,8 @@ AGENTS.md is the canonical entry point for coding agents: Codex reads it nativel
 instructions. If a `CLAUDE.md` is needed, it contains only `@AGENTS.md` plus Claude-only notes. Background on loading
 and evidence: [agent instructions](../../docs/agents/agent-instructions.md).
 
-The root AGENTS.md is a short map, about 60–100 lines:
+The root AGENTS.md is a short map, about 60–100 lines. In a repository without code, such as a wiki, follow the steps of
+the work instead of this list, and keep the hard rules:
 
 1. **Repo map** — Top-level directories, what each owns, and which rules apply there.
 2. **Commands** — The exact setup, verify, test, and build commands. Agents must not invent others.
@@ -50,7 +70,9 @@ Rules:
 - A link is not delivery: Codex sees the text only if the agent opens it. Inline what must always hold in the hard
   rules, within the size limit, or make it a check.
 - Prefer enforcement over prose: if a rule can be a linter, test, or CI check, make it one and delete the sentence.
-- Write instructions by hand. Do not generate AGENTS.md wholesale with an LLM.
+- Do not generate AGENTS.md wholesale with an LLM: generated files made agents worse
+  ([evidence](../../docs/agents/agent-instructions.md#evidence)). An agent may draft one only if the owner decides each
+  rule and edits the text.
 - Be concise — every line consumes context window. Prefer terse rules to verbose explanations.
 - Be prescriptive — write rules the agent can follow mechanically ("use X", "never do Y"), not vague advice
   ("consider using X").
