@@ -80,6 +80,15 @@ CD workflows:
 - Non-image artifacts are packaged as OCI images so they are addressable by commit.
 - Run-scoped CI artifacts (e.g. GitHub Actions artifacts) are not deliverables: CD cannot address them by commit.
 
+## Approval is artifact identity
+
+- What the owner approves is the deliverable itself: preview, dev and prod ship the same artifact, by SHA and content.
+- Build every preview for approval the way CI builds dev, from committed sources and released dependencies. Preview-only
+  targets, local or temporary inputs and hand tweaks make a picture no pipeline can reproduce.
+- Record the approved artifact's content hashes. After each promotion, compare the deployed artifact with them and
+  recheck the approved behaviour in a browser; the step is not done until both match.
+- Tests run on the deliverable, not a stand-in: a fixture build may pass while the product is absent.
+
 ## CD smell test
 
 - A CD job is "pull by SHA → copy into the target → deploy". Nothing else.
