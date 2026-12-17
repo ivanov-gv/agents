@@ -54,10 +54,14 @@ if (claudeMarket.name !== codexMarket.name) fail('marketplace names differ betwe
 
 const hooksFile = 'plugins/agents/hooks/hooks.json';
 let hooks = {};
-try {
-  hooks = json(hooksFile);
-} catch {
-  fail(`${hooksFile}: invalid JSON`);
+if (!fs.existsSync(path.join(root, hooksFile))) {
+  fail(`${hooksFile}: missing`);
+} else {
+  try {
+    hooks = json(hooksFile);
+  } catch {
+    fail(`${hooksFile}: invalid JSON`);
+  }
 }
 const hookPaths = JSON.stringify(hooks).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\\\s]+)/g);
 for (const [, script] of hookPaths) {
@@ -119,6 +123,16 @@ const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');
 const longCommand = ['/p/run-junie.sh wt log "t"', 'x'.repeat(100 * 1024)].join('\n');
 const checklistFixtures = [
   [longCommand, true],
+  ['"$HOME/x/run-junie.sh" wt log t', true],
+  ["'/p/run-junie.sh' wt log t", true],
+  ['env /p/run-junie.sh wt log t', true],
+  ['nohup /p/run-junie.sh wt log t', true],
+  ['time /p/run-junie.sh wt log t', true],
+  ['exec /p/run-junie.sh wt log t', true],
+  ['bash -x /p/run-junie.sh wt log t', true],
+  ['sh -x /p/run-junie.sh wt log t', true],
+  ["exec env nohup time bash -x '/p/run-junie.sh' wt log t", true],
+  ['AGENTS_LOG_DIR="/tmp/a b" /p/run-junie.sh wt log t', true],
   ['~/x/scripts/run-junie.sh wt log "task"', true],
   ['MODEL=a bash /p/run-agy.sh wt log "t"', true],
   ['cd wt && /p/run-opencode.sh wt m log "t"', true],
@@ -127,18 +141,35 @@ const checklistFixtures = [
   ['grep -n run-agy.sh notes.md', false],
   ['echo "see run-junie.sh later"', false],
 ];
+const fixtureLabel = command => command.length > 200 ? `${command.slice(0, 200)}…` : command;
 for (const [command, shouldFire] of checklistFixtures) {
+  const label = JSON.stringify(fixtureLabel(command));
   const result = spawnSync('bash', [checklistScript], {
     input: JSON.stringify({tool_input: {command}}),
     encoding: 'utf8',
   });
   if (result.error || result.status !== 0) {
-    fail(`hooks/brief-checklist.sh: fixture failed to run for ${JSON.stringify(command)}: ${result.error ?? result.stderr}`);
+    fail(`hooks/brief-checklist.sh: fixture failed to run for ${label}: ${result.error ?? `exit ${result.status}`}`);
     continue;
   }
   const fired = result.stdout.includes('Size the step');
-  if (fired !== shouldFire) fail(`hooks/brief-checklist.sh: ${JSON.stringify(command)} should ${shouldFire ? 'fire' : 'stay silent'}`);
-  if (!shouldFire && result.stdout !== '') fail(`hooks/brief-checklist.sh: ${JSON.stringify(command)} should produce no output`);
+  if (fired !== shouldFire) fail(`hooks/brief-checklist.sh: ${label} should ${shouldFire ? 'fire' : 'stay silent'}`);
+  if (shouldFire) {
+    let output;
+    try {
+      output = JSON.parse(result.stdout);
+    } catch {
+      fail(`hooks/brief-checklist.sh: ${label} must return valid JSON`);
+      continue;
+    }
+    const hookOutput = output.hookSpecificOutput;
+    if (hookOutput?.hookEventName !== 'PreToolUse') fail(`hooks/brief-checklist.sh: ${label} must identify PreToolUse`);
+    const context = hookOutput?.additionalContext;
+    if (typeof context !== 'string' || !context.includes('## Size the step')) fail(`hooks/brief-checklist.sh: ${label} must include "## Size the step"`);
+    if (typeof context !== 'string' || !context.includes('## Write the task')) fail(`hooks/brief-checklist.sh: ${label} must include "## Write the task"`);
+    if (typeof context === 'string' && context.includes('## Review by evidence')) fail(`hooks/brief-checklist.sh: ${label} must not include "## Review by evidence"`);
+  }
+  if (!shouldFire && result.stdout !== '') fail(`hooks/brief-checklist.sh: ${label} should produce no output`);
 }
 
 if (problems.length) {

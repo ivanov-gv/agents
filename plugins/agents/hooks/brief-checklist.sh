@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This runs on every Bash call; missing jq must not make every call an error.
+command -v jq >/dev/null || exit 0
 command=$(jq -r '.tool_input.command // ""')
-# Match only runner-start lines; grep is line-based, so \n would match the letter n here.
-if ! grep -Eq '(^|[;&|])[[:space:]]*([[:alpha:]_][[:alnum:]_]*=[^[:space:];&|]*[[:space:]]+)*(bash[[:space:]]+|sh[[:space:]]+)?([^[:space:];&|]*/)?run-(junie|opencode|agy)\.sh([[:space:];&|]|$)' <<<"$command"; then
+
+# shortcut: line-based and not quote-aware, so heredoc/message lines starting with a runner path also fire; acceptable because this only adds context.
+runner_start_pattern="(^|[;&|])[[:space:]]*((env|nohup|time|exec|bash|sh)([[:space:]]+-[^[:space:]]+)?[[:space:]]+)*([[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)[[:space:]]+)*((bash|sh)([[:space:]]+-[^[:space:]]+)?[[:space:]]+)?[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy)\.sh[\"']?([[:space:];&|]|\$)"
+if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
   exit 0
 fi
 
