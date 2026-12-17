@@ -1,0 +1,64 @@
+#!/bin/sh
+# Runs Claude Code non-interactively as the developer subagent. See ../SKILL.md.
+# Usage: run-claude.sh [--resume] <worktree> <log name> <task text>
+set -u
+resume=false
+if [ "${1:-}" = --resume ]; then
+  resume=true
+  shift
+fi
+if [ "$#" -ne 3 ]; then
+  echo "Usage: $0 [--resume] <worktree> <log name> <task text>" >&2
+  exit 2
+fi
+worktree=$1
+name=$2
+task=$3
+script_dir=$(dirname "$0")
+rules="$script_dir/../developer-rules.md"
+plugin_manifest="$script_dir/../../../.claude-plugin/plugin.json"
+log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
+model=${MODEL:-claude-sonnet-5-5}
+
+if ! command -v jq >/dev/null 2>&1; then
+  echo "jq is required to read the plugin version and resume session IDs" >&2
+  exit 1
+fi
+mkdir -p "$log_dir" || exit 1
+log="$log_dir/$name.log"
+rules_text=$(cat "$rules") || exit 1
+plugin_version=$(jq -r '.version' "$plugin_manifest") || exit 1
+cd "$worktree" || exit 1
+
+if [ "$resume" = true ]; then
+  if [ ! -f "$log" ]; then
+    echo "Cannot resume: log not found: $log" >&2
+    exit 1
+  fi
+  if [ ! -r "$log" ]; then
+    echo "Cannot resume: log is not readable: $log" >&2
+    exit 1
+  fi
+  session_id=$(jq -Rr -n 'first(inputs | fromjson? | select(.type == "system")) | .session_id // empty' "$log" 2>/dev/null) || session_id=
+  if [ -z "$session_id" ]; then
+    echo "Cannot resume: no session ID in the first system init line of log: $log" >&2
+    exit 1
+  fi
+  set -- --resume "$session_id"
+  printf 'model: %s\nplugin version: %s\n' "$model" "$plugin_version" >> "$log" || exit 1
+else
+  set --
+  printf 'model: %s\nplugin version: %s\n' "$model" "$plugin_version" > "$log" || exit 1
+fi
+
+start=$(date +%s)
+# The rules reach a Claude agent only through its prompt.
+# Agent is off so the developer cannot start subagents.
+# stream-json makes the log grow during the run so a watchdog can see progress.
+claude -p --model "$model" "$@" --append-system-prompt "$rules_text" --permission-mode acceptEdits \
+  --allowedTools "Read,Edit,Write,Glob,Grep,Bash" --disallowedTools "Agent" --output-format stream-json --verbose \
+  -- "$task" >>"$log" 2>&1
+status=$?
+echo "exit $status after $(( $(date +%s) - start ))s log $log"
+tail -60 "$log"
+exit "$status"
