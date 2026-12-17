@@ -9,7 +9,7 @@ command=$(jq -r '.tool_input.command // ""')
 separator='(^|[;&|])[[:space:]]*'
 assignment="[[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)"
 launcher='(env|nohup|time|exec|bash|sh)([[:space:]]+-[^n[:space:]][^[:space:]]*)*'
-runner_path="[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy)\.sh[\"']?"
+runner_path="[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy|claude)\.sh[\"']?"
 runner_start_pattern="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}([[:space:];&|]|\$)"
 if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
   exit 0

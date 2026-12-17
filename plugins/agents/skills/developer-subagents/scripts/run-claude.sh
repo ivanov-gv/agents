@@ -50,6 +50,7 @@ else
   set --
   printf 'model: %s\nplugin version: %s\n' "$model" "$plugin_version" > "$log" || exit 1
 fi
+run_start_line=$(wc -l < "$log") || exit 1
 
 start=$(date +%s)
 # The rules reach a Claude agent only through its prompt.
@@ -60,5 +61,15 @@ claude -p --model "$model" "$@" --append-system-prompt "$rules_text" --permissio
   -- "$task" >>"$log" 2>&1
 status=$?
 echo "exit $status after $(( $(date +%s) - start ))s log $log"
-tail -60 "$log"
+result=$(
+  tail -n +"$((run_start_line + 1))" "$log" |
+    jq -R 'fromjson? | select(.type == "result") | .result // empty' |
+    tail -n 1 |
+    jq -r .
+)
+if [ -n "$result" ]; then
+  printf '%s\n' "$result"
+else
+  tail -20 "$log"
+fi
 exit "$status"
