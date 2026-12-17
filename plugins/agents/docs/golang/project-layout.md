@@ -1,7 +1,7 @@
 ---
 summary: Reference layout of a Go service - directories, file names, and how a request flows through the layers.
 rules: ../../skills/code-golang-structure/SKILL.md
-updated: 2026-11-01
+updated: 2026-12-17
 ---
 
 # Go project layout
@@ -41,6 +41,7 @@ never an individual package. Individual packages live one level deeper inside th
   `blacklist/blacklist.go`, `callback/callback.go`).
 - `const.go` — Package-level constants and variable declarations.
 - `errors.go` — Sentinel errors for the package (`var ErrSomething = errors.New(...)`).
+- `models.go` — In a client package: the structs of the outside API, mapped to internal models at the client.
 - `mapper.go` — Conversion functions between types of different layers/domains. Placed in the package that owns the
   conversion (e.g. `server/mapper.go` converts between Telegram API types and internal `model/message` types;
   `date/mapper.go` converts between `time.Time` and `int64`).

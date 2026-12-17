@@ -41,15 +41,15 @@ Consumers switch on `Type` and read the matching field.
 ```go
 // bad: the mapper validates and can fail
 func fromVehicle(v client.Vehicle) (model.Vehicle, error) {
-	if v.Id == "" {
-		return model.Vehicle{}, ErrEmptyId
+	if v.ID == "" {
+		return model.Vehicle{}, ErrEmptyID
 	}
-	return model.Vehicle{Id: v.Id}, nil
+	return model.Vehicle{ID: v.ID}, nil
 }
 
 // good: validation is its own step, the mapper cannot fail
 if err := validateVehicle(v); err != nil {
-	return fmt.Errorf("validateVehicle [id='%s']: %w", v.Id, err)
+	return fmt.Errorf("validateVehicle [ID='%s']: %w", v.ID, err)
 }
 vehicle := fromVehicle(v)
 ```
@@ -57,14 +57,18 @@ vehicle := fromVehicle(v)
 ## GO-STR-10: constructors set everything once
 
 ```go
-// bad: half the fields are set after the constructor, and the map is allocated twice
+// bad: half the fields are set after the constructor, and the map NewTracker made is allocated again
 tracker := NewTracker()
 tracker.window = 5 * time.Minute
-tracker.positions = make(map[VehicleId]Position)
+tracker.positions = make(map[VehicleID]Position)
 
 // good: defaults in the constructor, changes through options
+const defaultWindow = 5 * time.Minute
+
+type Option func(*Tracker)
+
 func NewTracker(options ...Option) *Tracker {
-	tracker := &Tracker{window: defaultWindow, positions: make(map[VehicleId]Position)}
+	tracker := &Tracker{window: defaultWindow, positions: make(map[VehicleID]Position)}
 	for _, option := range options {
 		option(tracker)
 	}

@@ -35,7 +35,7 @@ var ErrUnknownStop = errors.New("unknown stop")
 // tracker.go
 stop, found := t.stops[stopID]
 if !found {
-	return fmt.Errorf("%w [stopId='%s']", ErrUnknownStop, stopID)
+	return fmt.Errorf("%w [stopID='%s']", ErrUnknownStop, stopID)
 }
 ```
 
@@ -75,8 +75,8 @@ and the error.
 ```go
 vehicles, err := h.app.Vehicles(ctx, routeID)
 if err != nil {
-	log.Error().Str("route", routeID).Err(fmt.Errorf(logfmt+"h.app.Vehicles [route='%s']: %w", routeID, err)).Send()
-	return connect.NewError(connect.CodeUnavailable, errors.New("vehicles are unavailable"))
+	log.Error().Err(fmt.Errorf(logfmt+"h.app.Vehicles [routeID='%s']: %w", routeID, err)).Send()
+	return nil, connect.NewError(connect.CodeUnavailable, errors.New("vehicles are unavailable"))
 }
 ```
 

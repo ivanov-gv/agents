@@ -15,7 +15,7 @@ request flow: [project layout](../../docs/golang/project-layout.md). Examples: [
   directly under `internal/` is a category (`service/`, `client/`, `model/`); packages live one level deeper.
 - **GO-STR-3** `gen/` holds generated code, mockery mocks included. Never edit it by hand: change the source and
   regenerate.
-- **GO-STR-4** Unit tests sit next to their source, integration tests in `test/`, deployment config in `deploy/`.
+- **GO-STR-4** Deployment configuration lives in `deploy/`; where tests live is in `code-golang-testing`.
 - **GO-STR-5** Layers: `server` handles transport, `app` orchestrates services, each `service` does one thing, `client`
   talks to one outside system, `config` reads environment variables into a struct. Services never call each other; the
   app coordinates them.

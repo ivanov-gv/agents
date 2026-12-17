@@ -12,11 +12,11 @@ Project instructions win where they differ: follow them and report the conflict 
 
 - **GO-CONV-1** A local that would shadow an import or builtin gets a `_` prefix (`_config`, `_app`). An import that
   collides gets a `<purpose>_<package>` alias (`callback_model "…/model/callback"`).
-- **GO-CONV-2** IDs are named types (`type StationId int`). A long or frequent map type gets a name
-  (`type StationIdToStationMap map[StationId]Stop`).
+- **GO-CONV-2** IDs are named types (`type StationID int`). A long or frequent map type gets a name
+  (`type StationIDToStationMap map[StationID]Stop`).
 - **GO-CONV-3** Internal enums use `iota`; values that appear in serialized data are typed string constants.
 - **GO-CONV-4** A value that may be unknown is `mo.Option[T]` (`github.com/samber/mo`) in internal structs, never a
-  pointer. Never put `omitzero` or `omitempty` on an option: mo then drops a real zero.
+  pointer. Never put `omitzero` on an option: mo reports `Some(0)` as zero and the real 0 is dropped.
 - **GO-CONV-5** Loop with `range`, not a counter: `for _, stop := range stops`, not `for i := 0; i < len(stops); i++`.
 - **GO-CONV-6** Copy with `slices.Clone`. Take the ends with `lo.First` and `lo.Last` (`github.com/samber/lo`), not
   `x[0]` and `x[len(x)-1]`.
@@ -24,8 +24,8 @@ Project instructions win where they differ: follow them and report the conflict 
   reused across map or slice types.
 - **GO-CONV-8** Define an interface where it is used, not next to its implementation.
 - **GO-CONV-9** Return early with guard clauses; never nest a check that can end the function.
-- **GO-CONV-10** Each function has a doc comment saying what it does and why; a long function marks its steps with
-  short comments.
+- **GO-CONV-10** Exported and non-obvious functions have a doc comment saying what they do and why; a long function
+  marks its steps with short comments.
 - **GO-CONV-11** Hold a mutex only inside a small method: `Lock()`, then `defer Unlock()` on the next line, and no
   waiting on the network, a channel or another lock while holding it.
 - **GO-CONV-12** Never reach through another struct's unexported fields (`tracker.tracker.state`): add a method. One

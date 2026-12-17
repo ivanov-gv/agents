@@ -64,7 +64,7 @@ git clone https://github.com/ivanov-gv/agents.git
 
 ## Verify after installing or upgrading an agent
 
-1. Make a small change in a Go repository and ask for the compliance review. Expect its report to list `code-general` and `code-golang-conventions` among the rule sources.
+1. Make a small change in a Go repository and ask for the compliance review. Expect its report to list `code-general` and the `code-golang-*` skills among the rule sources.
 2. Give a small representative task and check that the output follows the guideline. Being loaded does not prove it was followed.
 
 ## Repository layout

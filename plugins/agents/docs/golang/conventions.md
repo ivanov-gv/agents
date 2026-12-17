@@ -21,7 +21,8 @@ type Arrival struct {
 ```
 
 A pointer is fine only in the struct of an outside API (`code-golang-structure`, GO-STR-8), where the client maps it
-to an option. `omitempty` or `omitzero` on an option drops a real 0 delay when the struct is serialized.
+to an option. `omitzero` calls the option's `IsZero`, which is true for `Some(0)`, so a real 0 delay is dropped when
+the struct is serialized. `omitempty` does nothing on a struct field and only misleads.
 
 ## GO-CONV-9: guard clauses
 

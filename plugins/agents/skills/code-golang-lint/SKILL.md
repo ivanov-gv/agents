@@ -17,8 +17,9 @@ Project instructions win where they differ: follow them and report the conflict 
   linter's name and the reason: `//nolint:mnd // split into host:path`, never a bare `//nolint`.
 - **GO-LINT-4** A number with a meaning someone might look for or change is a named constant. `//nolint:mnd` is only
   for structural numbers such as split counts and the length checks that mirror them.
-- **GO-LINT-5** `mnd` ignores 0 and 1, so a gocritic `ruleguard` rule reports `x[0]` and `x[len(x)-1]` (GO-CONV-6).
-  Add it when a project lacks it.
+- **GO-LINT-5** `mnd` ignores 0 and 1, so a gocritic `ruleguard` rule reports reads of `x[0]` and `x[len(x)-1]` on
+  slices (GO-CONV-6). Add it when a project lacks it. A write to the first or last element is not a read:
+  `//nolint:gocritic // write`.
 
 ## Examples
 
@@ -45,10 +46,10 @@ package gorules
 import "github.com/quasilyte/go-ruleguard/dsl"
 
 func firstAndLast(m dsl.Matcher) {
-	m.Match(`$x[0]`).Where(m["x"].Type.Is(`[]$_`)).Report(`use lo.First($x) (GO-CONV-6)`)
-	m.Match(`$x[len($x)-1]`).Report(`use lo.Last($x) (GO-CONV-6)`)
+	m.Match(`$x[0]`).Where(m["x"].Type.Underlying().Is(`[]$_`)).Report(`use lo.First($x) (GO-CONV-6)`)
+	m.Match(`$x[len($x)-1]`).Where(m["x"].Type.Underlying().Is(`[]$_`)).Report(`use lo.Last($x) (GO-CONV-6)`)
 }
 ```
 
-Enable it in `.golangci.yml` under `gocritic` with `enabled-checks: [ruleguard]` and
+Enable it in golangci-lint v2's `.golangci.yml` under `gocritic` with `enabled-checks: [ruleguard]` and
 `settings.ruleguard.rules: "${base-path}/gorules/*.go"`.

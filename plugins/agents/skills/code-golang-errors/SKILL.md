@@ -18,7 +18,7 @@ has a pointer (the called function), context (its parameters) and a result (the 
 - **GO-ERR-2** Two error texts in one function never match. A function called twice in one scope gets the parameter
   that tells the calls apart: `"os.ReadFile [path='%s']"` for both reads, not `"read failed"` twice.
 - **GO-ERR-3** An error your own check finds, where no call failed, wraps a sentinel from `errors.go` with the values
-  that failed: `fmt.Errorf("%w [stopId='%s']", ErrUnknownStop, stopID)`, not `errors.New("invalid input")`.
+  that failed: `fmt.Errorf("%w [stopID='%s']", ErrUnknownStop, stopID)`, not `errors.New("invalid input")`.
 - **GO-ERR-4** Keep the cause as a chain: wrap with `%w`, never `%v` or `%s` of an error, and never
   `errors.New(err.Error())`. `errors.Is` and `errors.As` must still find the cause.
 - **GO-ERR-5** Never drop an error: no `_ = subscription.Close()`, no unchecked call. Return it; where the function

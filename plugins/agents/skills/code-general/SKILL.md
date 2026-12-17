@@ -22,6 +22,8 @@ Project instructions win where they differ: follow them and report the conflict 
   two copies agree. Fix the source, or leave the problem visible and report it.
 - **GEN-7** Work per run must not grow with history: compare a release with the one before it, not with every earlier
   release.
+- **GEN-8** Names are whole words a reader understands without context: `fileIterator`, not `iter`;
+  `ParseTimetable(additionalRoutesHttpPaths ...string)`, not `P(paths ...string)`.
 
 ## Examples
 
