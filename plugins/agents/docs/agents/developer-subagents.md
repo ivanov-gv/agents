@@ -34,18 +34,6 @@ rules.
 | Junie `junie-lite` | 2 | 448 s | silently dropped a change from the target branch |
 | opencode `big-pickle` | 2 | 674 s | stale contract rows in an architecture doc |
 
-`glm-5.3-flash-free` was withdrawn a few days later: free models change, so check `opencode models` before choosing.
-
-**Later real work.** big-pickle did most of three Epics (UI Features, a data pipeline, CI/CD rework): dozens of Tasks,
-Bugs and Features, each approvable after one or two review rounds. Junie's first drafts needed three to six rounds and
-twice ended with no change. A fresh compliance reviewer found real gaps on almost every Feature; the lead's own runs of
-the full browser suite caught regressions the developers' focused runs missed in five of seven UI Features.
-
-**December 2026.** opencode's free models became capped, and the owner made Junie (`junie-lite`) and Antigravity
-(Gemini 4 Carbon) the first choice, opencode the fallback. On a Go backend Epic, Junie did most steps with briefs under
-4 KB, usually approved after one round; Carbon at medium effort did the steps that needed design, at about a third of
-its five-hour quota per step.
-
 ## Incidents behind the rules
 
 - **Line budgets:** under a 100-line AGENTS.md limit, a developer shortened rules it did not own (ownership lines,
@@ -77,8 +65,7 @@ its five-hour quota per step.
   limits were in the lead's own notes, and the summary after compaction kept only the commands. A per-machine Claude
   Code `PreToolUse` hook on Bash that prints the brief checklist when a runner starts puts the limits back in
   context. The plugin ships it as the `brief-checklist` hook.
-- **Hidden skills (cg-map, December 2026):** Junie reported the Go skills "unavailable" in four runs and wrote Go
-  without them. Its capability filter, a model call at task start, reads only the task text and hides the skills it
-  judges irrelevant; with the one-line task "Read .build/brief.md first" it kept 5 of 120 capabilities. Its copy of
-  this plugin was also three releases old. Naming the skills in the task line, and syncing every harness's copy on
-  each release, address both.
+- **Hidden skills:** Junie reported the Go skills "unavailable" in four runs and wrote Go without them. Its capability
+  filter, a model call at task start, reads only the task text and hides the skills it judges irrelevant; with the
+  one-line task "Read .build/brief.md first" it kept 5 of 120 capabilities. Its copy of this plugin was also three
+  releases old. Naming the skills in the task line, and syncing every harness's copy on each release, address both.
