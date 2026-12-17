@@ -6,7 +6,11 @@ command -v jq >/dev/null || exit 0
 command=$(jq -r '.tool_input.command // ""')
 
 # shortcut: line-based and not quote-aware, so heredoc/message lines starting with a runner path also fire; acceptable because this only adds context.
-runner_start_pattern="(^|[;&|])[[:space:]]*((env|nohup|time|exec|bash|sh)([[:space:]]+-[^[:space:]]+)?[[:space:]]+)*([[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)[[:space:]]+)*((bash|sh)([[:space:]]+-[^[:space:]]+)?[[:space:]]+)?[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy)\.sh[\"']?([[:space:];&|]|\$)"
+separator='(^|[;&|])[[:space:]]*'
+assignment="[[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)"
+launcher='(env|nohup|time|exec|bash|sh)([[:space:]]+-[^n[:space:]][^[:space:]]*)*'
+runner_path="[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy)\.sh[\"']?"
+runner_start_pattern="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}([[:space:];&|]|\$)"
 if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
   exit 0
 fi
