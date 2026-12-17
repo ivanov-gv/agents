@@ -16,6 +16,14 @@ GH_TOKEN=$(contribute token) gh pr list
 GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 ```
 
+## Rules
+
+- **GH-1** Before any GitHub write, check that `contribute token` succeeded and the token starts with `ghs_`. An empty
+  `GH_TOKEN` makes `gh` fall back silently to the owner's own login.
+- **GH-2** Run writes in a script with `set -euo pipefail`, and check every issue, PR or comment ID before using it. A
+  `set -e` typed in an interactive shell does not protect the next command.
+- **GH-3** Find new replies by GitHub's own UTC timestamps (`created_at`), never by the local clock.
+
 # Working with a PR
 
 You are working with GitHub repositories using `contribute` CLI.

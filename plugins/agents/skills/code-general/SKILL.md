@@ -5,16 +5,30 @@ description: Read before doing any coding related tasks like editing, writing, r
 
 # Coding
 
-# Make it readable
+Project instructions win where they differ: follow them and report the conflict as a warning.
 
-## Make the meaning clear through names
+## Rules
+
+- **GEN-1** Name the concept at the level the code works at: shared code uses the general idea, a concrete case appears
+  only where the code depends on it. Test: if another kind were added, would this name become wrong?
+- **GEN-2** Never use two words to encode a difference (`vehicle` for the current position, `bus` for the remembered
+  one); state the difference in the name (`currentVehicle`, `previousVehicle`).
+- **GEN-3** Give a sub-expression with a meaning its own named local variable instead of chaining or nesting calls.
+- **GEN-4** Never extract a one-time, one-line construction into a helper function; a local variable names it. A
+  function is for logic used in several places or complex enough to reason about alone.
+- **GEN-5** Store each fact once and derive the rest where it is read. Never keep a copy or a derived value that can
+  disagree with its source.
+- **GEN-6** Never hide a wrong value with an override, a display-only field, a rule by name, a tolerance or a check that
+  two copies agree. Fix the source, or leave the problem visible and report it.
+- **GEN-7** Work per run must not grow with history: compare a release with the one before it, not with every earlier
+  release.
+
+## Examples
+
+### GEN-1, GEN-2: names carry the meaning
 
 A name carries the meaning of the code. If the reader needs the surrounding code or the author to know what a name
 means, the meaning is hidden and the name is wrong.
-
-- Name the concept at the level the code works at. Shared code uses the general idea; a concrete case appears only where
-  the code depends on it. Test: if another kind were added, would this name become wrong?
-- Never use two words to encode a difference. State the difference in the name.
 
 <bad-example>
 
@@ -34,7 +48,7 @@ func matchToPreviousVehicles(vehicles []Vehicle) map[int]vehicleMatch
 
 </good-example>
 
-## Break complex expressions into named local variables
+### GEN-3: named local variables
 
 Avoid chaining operations or nesting calls when the result has a meaningful name. Each intermediate variable should
 express one clear thought; the reader should be able to understand the code by reading it like a sentence.
@@ -65,14 +79,7 @@ for _, station := range nonBlacklistedStations {
 
 This applies everywhere, not just in tests: if a sub-expression has a name, give it one.
 
-## Do not extract single-use constructors into helper functions
-
-Use a **local variable** when the value is constructed in one place and the name documents intent.
-Use a **function** when logic is reused across multiple call sites, or complex enough to deserve its own
-unit of reasoning.
-
-Do not create a function whose only purpose is to name a one-time, one-liner construction. That is what
-local variables are for:
+### GEN-4: no helper for a one-time construction
 
 <bad-example>
 

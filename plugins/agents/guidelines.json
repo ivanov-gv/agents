@@ -17,6 +17,14 @@
       "paths": ["**/*.go", "**/go.mod", "**/go.sum", "**/go.work"]
     },
     {
+      "skill": "code-golang-errors",
+      "paths": ["**/*.go"]
+    },
+    {
+      "skill": "code-golang-structure",
+      "paths": ["**/*.go", "**/go.mod", "**/go.work"]
+    },
+    {
       "skill": "code-golang-testing",
       "paths": ["**/*_test.go", "**/testdata/**"],
       "requires": ["go.mod"]

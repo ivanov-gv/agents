@@ -70,9 +70,9 @@ limits.
 - Say "commit, do not push", and the commit message.
 - Point to the project's AGENTS.md and guidelines; the developer follows them too.
 - When a file has a line budget, say which lines the task may change; developers shorten other rules to make room.
-- Name the skills the step needs in the one-line task ("Use the skills code-general, code-golang-conventions and
-  code-golang-testing. Read .build/brief.md first."). Junie's capability filter reads only the task text and hides the
-  skills it judges irrelevant.
+- Name the skills the step needs in the one-line task ("Use the skills code-general, code-golang-errors,
+  code-golang-structure, code-golang-conventions and code-golang-testing. Read .build/brief.md first."). Junie's
+  capability filter reads only the task text and hides the skills it judges irrelevant.
 - Put a long brief in a git-ignored file in the worktree (e.g. `.build/brief-<n>.md`) and pass a one-line task telling
   the developer to read it first; long Junie command-line tasks can crash.
 
