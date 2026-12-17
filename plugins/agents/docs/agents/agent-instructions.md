@@ -1,7 +1,7 @@
 ---
 summary: How Claude Code and Codex load repository instructions, and how to split knowledge, rules and procedures so agents get the right context.
 rules: ../../skills/code-general-documentation/SKILL.md
-updated: 2026-11-05
+updated: 2026-12-17
 ---
 
 # Agent instructions: background
@@ -40,10 +40,10 @@ Consequences:
   `AGENTS.md` unless it imports it. Subagents started without project instructions do not get these files either.
 - `codex debug prompt-input` prints the model-visible prompt input as JSON, so it shows the chain, including from a
   linked worktree. It confirms what is loaded, not what a model does with it.
-- No agent hooks. They fire only for some tools (an agent editing through the shell bypasses them), Codex runs them
-  only after per-machine trust, and they fail silently. Rules being loaded does not prove they were followed either.
-  Instead, end each task with a fresh read-only compliance reviewer (the `compliance-review` skill), and enforce what
-  is checkable with linters, git hooks and CI.
+- Agent hooks are one layer, not a gate. They fire only for some tools (an agent editing through a script bypasses
+  them), Codex runs them only after per-machine trust, and rules being loaded does not prove they were followed. Use
+  them to put context in front of an agent or block a known-bad command; end each task with a fresh read-only
+  compliance reviewer (the `compliance-review` skill), and enforce what is checkable with linters, git hooks and CI.
 
 ## Why rules are not copied into nested AGENTS.md
 
