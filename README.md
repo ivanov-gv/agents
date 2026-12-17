@@ -17,6 +17,11 @@ git clone https://github.com/ivanov-gv/agents.git && ./agents/install.sh --codex
 
 Update after a release: `/plugin marketplace update ivanov-gv` in Claude Code, or `codex plugin marketplace upgrade` in Codex (and re-run `install.sh --codex-agents` if the reviewer changed).
 
+Developer harnesses keep their own copies, and an old copy silently lacks newer rules. After each release, update every one you use and compare its `version` with this repository's:
+
+- Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
+- Antigravity: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
+
 ## How it works
 
 The content is split three ways, following the knowledge / rules / procedures model:
@@ -71,6 +76,7 @@ plugins/agents/
   .claude-plugin/plugin.json        Claude manifest (version bump = release)
   .codex-plugin/plugin.json         Codex manifest (same name/version/description)
   guidelines.json                   path scopes of the must-follow skills
+  hooks/hooks.json                  Claude Code hooks (brief-checklist)
   skills/<name>/SKILL.md            rules and procedures
   docs/                             knowledge linked from skills (index: docs/README.md)
   agents/compliance-reviewer.md     Claude reviewer agent
