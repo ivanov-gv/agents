@@ -15,15 +15,14 @@ Main concerns: execution time and memory used.
 ## Find the cost
 
 - CPU and heap profiles: `go test -bench . -benchmem -cpuprofile cpu.out -memprofile mem.out`, then `go tool pprof`.
-- What escapes to the heap: `go build -gcflags='-m' ./...`.
+- What escapes to the heap and why it costs: [efficient defaults](../../docs/golang/efficient-defaults.md#why-allocations-matter).
 - Allocations per operation: `-benchmem`, or `testing.AllocsPerRun` in a test that guards a hot path.
 
 ## Reduce the cost
 
 - Reuse frequently allocated, short-lived objects (buffers, request objects) with `sync.Pool`, and reset them before
   putting them back.
-- Remove escapes the `-m` output shows on hot paths: return values instead of pointers, avoid capturing closures and
-  interface conversions in the loop.
+- Remove the escapes the `-m` output shows on hot paths, beyond what GO-CONV-16 and GO-CONV-18 already cover: capturing
+  closures in the loop, appends past capacity.
 - Reuse slices across iterations with `slice = slice[:0]` when the old contents are no longer needed.
-- Fewer allocations mean fewer garbage collections and shorter stop-the-world pauses; measure latency, not only
-  throughput.
+- Measure latency as well as throughput: allocation cost shows as GC cycles and mark assist on the request path.

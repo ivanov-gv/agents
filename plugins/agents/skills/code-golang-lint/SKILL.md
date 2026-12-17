@@ -20,6 +20,8 @@ Project instructions win where they differ: follow them and report the conflict 
 - **GO-LINT-5** `mnd` ignores 0 and 1, so a gocritic `ruleguard` rule reports reads of `x[0]` and `x[len(x)-1]` on
   slices (GO-CONV-6). Add it when a project lacks it. A write to the first or last element is not a read:
   `//nolint:gocritic // write`.
+- **GO-LINT-6** Enable `prealloc` and `perfsprint` (with its `strconcat` check): they catch the simple cases of
+  GO-CONV-14 and GO-CONV-17.
 
 ## Examples
 

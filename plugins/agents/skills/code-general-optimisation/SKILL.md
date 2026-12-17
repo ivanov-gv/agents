@@ -39,23 +39,17 @@ Compile time optimisations are language-specific. Consult the relevant language 
 
 ## Execution time
 
-Start with language-specific best practices — they are usually straightforward, well-documented, and deliver the most
-improvement for the least effort.
+Use a CPU profiler to locate the real bottleneck before changing anything, then work top-down:
 
-Then, if further optimisation is needed, work top-down through the system:
-1. Architecture — identify structural bottlenecks (e.g. synchronous where async would suffice, missing caching layer, chatty I/O)
-2. Control and data flow — find redundant work, unnecessary passes over data, or avoidable blocking
-3. Implementation — tighten hot paths, reduce allocations, prefer cheaper primitives
-
-Use a CPU profiler to locate actual bottlenecks before making changes.
+1. Architecture: synchronous work where asynchronous would do, a missing caching layer.
+2. Control and data flow: avoidable blocking, work repeated across requests that GEN-11 does not catch.
+3. Implementation: tighten the hot paths the profile shows, with cheaper primitives.
 
 ## Memory usage
 
-Start with language-specific best practices for reducing allocations and controlling heap growth.
+Use a heap profiler to see what is allocated, how often, and what keeps it alive, then work top-down:
 
-Then, work top-down through the system:
-1. Architecture — identify structural over-retention (e.g. caches without eviction, long-lived request contexts holding large objects)
-2. Data flow — find where large objects are unnecessarily copied, buffered, or kept alive longer than needed
-3. Data structures — prefer flat, value-oriented layouts over pointer-heavy ones; right-size collections at initialisation
-
-Use a heap profiler to identify what is allocated, how often, and what is retaining memory.
+1. Architecture: objects kept alive longer than needed beyond GEN-13, such as global registries or goroutines that
+   never end.
+2. Data flow: where peak memory comes from; whether GEN-14 can stream it.
+3. Data structures: smaller item types, fewer fields, compact encodings beyond GEN-15.

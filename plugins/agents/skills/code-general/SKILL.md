@@ -28,36 +28,19 @@ Project instructions win where they differ: follow them and report the conflict 
   measuring. A change that makes code harder to read for speed needs a measurement first (`code-general-optimisation`).
 - **GEN-10** Choose the data structure for how it is read: a lookup by key uses a map or an index built once, not a
   search inside a loop. Nested loops over two growing collections need a comment saying why both stay small.
-- **GEN-11** Do each piece of work once: compute what does not change before the loop, read and parse an input once,
-  and make one pass over the data where one pass is enough.
-- **GEN-12** Reach the network, a database or the disk in batches: one call for the whole set, not one call per item in
-  a loop. Independent slow calls run concurrently, with a limit on how many at once.
-- **GEN-13** Every cache, queue and buffer has a size limit and an eviction rule. A long-lived object keeps no
-  reference to the data of one request.
+- **GEN-11** Do each piece of work once: compute what does not change before the loop, and read and parse an input
+  once. Over I/O or a large input, make one pass where one is enough; `lo` chains over small in-memory collections are
+  fine (GO-CONV-7).
+- **GEN-12** Reach the network, a database or the disk in batches: when the API has a call for the whole set, use it
+  instead of one call per item in a loop. When the combined wait of independent slow calls matters, run them
+  concurrently with a limit on how many at once.
+- **GEN-13** Every long-lived cache and queue has a size limit, and a rule for what happens when it is full. A
+  long-lived object keeps no reference to the data of one request.
 - **GEN-14** Stream large data instead of loading it whole, and pass it on without copying.
+- **GEN-15** Size a collection when its size is known, and store items flat by value unless they are shared or changed
+  in place.
 
 ## Examples
-
-### GEN-12: one call for the set
-
-<bad-example>
-
-```go
-for _, stopID := range stopIDs {
-	arrivals, err := client.Arrivals(ctx, stopID) // one request per stop
-	...
-}
-```
-
-</bad-example>
-
-<good-example>
-
-```go
-arrivals, err := client.ArrivalsForStops(ctx, stopIDs) // one request for all stops
-```
-
-</good-example>
 
 ### GEN-1, GEN-2: names carry the meaning
 
@@ -136,3 +119,23 @@ matcher := newMatcher()
 
 </good-example>
 
+### GEN-12: one call for the set
+
+<bad-example>
+
+```go
+for _, stopID := range stopIDs {
+	arrivals, err := client.Arrivals(ctx, stopID) // one request per stop
+	...
+}
+```
+
+</bad-example>
+
+<good-example>
+
+```go
+arrivals, err := client.ArrivalsForStops(ctx, stopIDs) // one request for all stops
+```
+
+</good-example>
