@@ -15,7 +15,6 @@ worktree=$1
 name=$2
 task=$3
 script_dir=$(dirname "$0")
-rules="$script_dir/../developer-rules.md"
 plugin_manifest="$script_dir/../../../.claude-plugin/plugin.json"
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
 model=${MODEL:-claude-sonnet-5-5}
@@ -28,7 +27,12 @@ if [ "$resume" = true ] && [ "$have_jq" = false ]; then
 fi
 mkdir -p "$log_dir" || exit 1
 log="$log_dir/$name.log"
-rules_text=$(cat "$rules") || exit 1
+rules_file="$log_dir/$name.rules.md"
+# Split SKILLS into names without allowing pathname expansion.
+set -f
+if ! node "$script_dir/select-rules.mjs" ${SKILLS:-} > "$rules_file"; then
+  exit 1
+fi
 # The install.sh fallback copies skills without the manifest, so the version is optional.
 plugin_version=unknown
 if [ "$have_jq" = true ] && [ -f "$plugin_manifest" ]; then
@@ -63,7 +67,8 @@ start=$(date +%s)
 # Agent, git push and agent CLIs are denied. The user's deny rules still apply, Bash is otherwise
 # unrestricted, and the worktree is not a sandbox.
 # stream-json makes the log grow during the run so a watchdog can see progress.
-claude -p --model "$model" "$@" --append-system-prompt "$rules_text" --permission-mode acceptEdits \
+# Pass rules by file to avoid expanding the prompt into an argument.
+claude -p --model "$model" "$@" --append-system-prompt-file "$rules_file" --permission-mode acceptEdits \
   --allowedTools "Read,Edit,Write,Glob,Grep,Bash" --disallowedTools "Agent" "Bash(git push:*)" "Bash(claude:*)" "Bash(junie:*)" \
   "Bash(agy:*)" "Bash(opencode:*)" "Bash(codex:*)" --output-format stream-json --verbose -- "$task" >>"$log" 2>&1
 status=$?
