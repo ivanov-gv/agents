@@ -52,6 +52,10 @@ subagent wrote.
   agent's output with Haiku or Sonnet. Claude Code does not load AGENTS.md at all. Path-scoped `.claude/rules` load
   when a matching file is read, not when a new one is created.
 - Antigravity's `.agents/rules` and `.agent/rules` folders did not load.
+- So each runner delivers the developer rules and the `SKILLS` selection through the channel above: Junie's
+  `--ide-guidelines` file, Claude's `--append-system-prompt-file`, a git-excluded GEMINI.md for Antigravity (removed
+  after the run; the runner stops if the project has its own), and the message for opencode. With the rules selected,
+  Junie quoted GEN-8 and GO-ERR-3 word for word without opening a file; without them it answered that it had none.
 - A Claude Code subagent started with the Agent tool runs in the lead's directory, so a Claude developer runs as
   `claude -p` inside the worktree (`run-claude.sh`). `--model` picks the model; with the Agent tool, `model` picks it
   per call, and each subagent reported the model it was given. The lead's own model is the session's (`claude --model

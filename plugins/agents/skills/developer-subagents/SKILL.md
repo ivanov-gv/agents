@@ -28,21 +28,22 @@ fast first pass that needs three rounds loses.
 
 ## How to run
 
-The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules.md) to the task, write the log to
-`$AGENTS_LOG_DIR/<log-name>.log` (default directory `~/.agents/logs`) and print the exit status, duration and log tail.
-Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own log and loop.
+The runners in [scripts/](scripts/) give the developer [developer-rules.md](developer-rules.md) plus the `## Rules` of
+each skill in `SKILLS="code-general code-golang-errors ..."` ([select-rules.mjs](scripts/select-rules.mjs)), log to
+`$AGENTS_LOG_DIR/<log-name>.log` (default `~/.agents/logs`, never inside the worktree: a developer reads its own log
+and loops) and print the exit status, duration and result. Set `SKILLS` on every run: the rules reach the developer
+whether or not it loads the skills.
 
 - opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path,
   often `~/.opencode/bin/opencode`). Review round: `opencode run --auto --session <id> --model <model> "<notes>"`,
   with the ID from `opencode session list` in the worktree.
-- Antigravity: no runner ships yet (ivanov-gv/agents#20). Prepend [developer-rules.md](developer-rules.md) to the task,
-  run `agy --print` from the worktree, and continue a review round with `--conversation <id>`.
+- Antigravity: `MODEL=gemini-4-carbon-<effort> scripts/run-agy.sh <worktree> <log-name> "<task>"`; review round with
+  `RESUME=<conversation id>`. The rules go in a git-excluded GEMINI.md, which its subagents load too.
 - Claude Code: `MODEL=<model> scripts/run-claude.sh [--resume] <worktree> <log-name> "<task>"`, any `claude --model`
   value (default `claude-sonnet-5-5`). Never start a Claude developer with the Agent tool: it runs in the lead's
   directory, not the worktree.
-- Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. For a review round use
-  `scripts/run-junie.sh --resume <worktree> <log-name> "<review notes>"`; say "one new commit on top; do not amend".
-  Resume selects the newest indexed session for that worktree and fails if none exists; it requires `jq`.
+- Junie: `scripts/run-junie.sh [--resume] <worktree> <log-name> "<task>"`; for a review round say "one new commit on
+  top; do not amend". Resume takes the worktree's newest indexed session; it requires `jq`.
 - One worktree per task. Several opencode runs can run in parallel; the models are remote, but the checks they run use
   local CPU and memory.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
