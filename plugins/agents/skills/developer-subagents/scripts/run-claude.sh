@@ -20,14 +20,20 @@ plugin_manifest="$script_dir/../../../.claude-plugin/plugin.json"
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
 model=${MODEL:-claude-sonnet-5-5}
 
-if ! command -v jq >/dev/null 2>&1; then
-  echo "jq is required to read the plugin version and resume session IDs" >&2
+have_jq=true
+command -v jq >/dev/null 2>&1 || have_jq=false
+if [ "$resume" = true ] && [ "$have_jq" = false ]; then
+  echo "jq is required for --resume to read the session ID" >&2
   exit 1
 fi
 mkdir -p "$log_dir" || exit 1
 log="$log_dir/$name.log"
 rules_text=$(cat "$rules") || exit 1
-plugin_version=$(jq -r '.version' "$plugin_manifest") || exit 1
+# The install.sh fallback copies skills without the manifest, so the version is optional.
+plugin_version=unknown
+if [ "$have_jq" = true ] && [ -f "$plugin_manifest" ]; then
+  plugin_version=$(jq -r '.version // "unknown"' "$plugin_manifest" 2>/dev/null) || plugin_version=unknown
+fi
 cd "$worktree" || exit 1
 
 if [ "$resume" = true ]; then
@@ -39,9 +45,9 @@ if [ "$resume" = true ]; then
     echo "Cannot resume: log is not readable: $log" >&2
     exit 1
   fi
-  session_id=$(jq -Rr -n 'first(inputs | fromjson? | select(.type == "system")) | .session_id // empty' "$log" 2>/dev/null) || session_id=
+  session_id=$(jq -Rr -n 'first(inputs | fromjson? | select(.type == "system" and .subtype == "init")) | .session_id // empty' "$log" 2>/dev/null) || session_id=
   if [ -z "$session_id" ]; then
-    echo "Cannot resume: no session ID in the first system init line of log: $log" >&2
+    echo "Cannot resume: no session ID in the init event of log: $log" >&2
     exit 1
   fi
   set -- --resume "$session_id"
@@ -54,19 +60,23 @@ run_start_line=$(wc -l < "$log") || exit 1
 
 start=$(date +%s)
 # The rules reach a Claude agent only through its prompt.
-# Agent is off so the developer cannot start subagents.
+# Agent, git push and agent CLIs are denied. The user's deny rules still apply, Bash is otherwise
+# unrestricted, and the worktree is not a sandbox.
 # stream-json makes the log grow during the run so a watchdog can see progress.
 claude -p --model "$model" "$@" --append-system-prompt "$rules_text" --permission-mode acceptEdits \
-  --allowedTools "Read,Edit,Write,Glob,Grep,Bash" --disallowedTools "Agent" --output-format stream-json --verbose \
-  -- "$task" >>"$log" 2>&1
+  --allowedTools "Read,Edit,Write,Glob,Grep,Bash" --disallowedTools "Agent" "Bash(git push:*)" "Bash(claude:*)" "Bash(junie:*)" \
+  "Bash(agy:*)" "Bash(opencode:*)" "Bash(codex:*)" --output-format stream-json --verbose -- "$task" >>"$log" 2>&1
 status=$?
 echo "exit $status after $(( $(date +%s) - start ))s log $log"
-result=$(
-  tail -n +"$((run_start_line + 1))" "$log" |
-    jq -R 'fromjson? | select(.type == "result") | .result // empty' |
-    tail -n 1 |
-    jq -r .
-)
+result=
+if [ "$have_jq" = true ]; then
+  result=$(
+    tail -n +"$((run_start_line + 1))" "$log" |
+      jq -R 'fromjson? | select(.type == "result") | .result // empty' |
+      tail -n 1 |
+      jq -r .
+  )
+fi
 if [ -n "$result" ]; then
   printf '%s\n' "$result"
 else
