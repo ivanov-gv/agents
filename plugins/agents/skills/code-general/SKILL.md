@@ -24,8 +24,40 @@ Project instructions win where they differ: follow them and report the conflict 
   release.
 - **GEN-8** Names are whole words a reader understands without context: `fileIterator`, not `iter`;
   `ParseTimetable(additionalRoutesHttpPaths ...string)`, not `P(paths ...string)`.
+- **GEN-9** Write efficient code from the first version: of two equally clear ways, take the cheaper one without
+  measuring. A change that makes code harder to read for speed needs a measurement first (`code-general-optimisation`).
+- **GEN-10** Choose the data structure for how it is read: a lookup by key uses a map or an index built once, not a
+  search inside a loop. Nested loops over two growing collections need a comment saying why both stay small.
+- **GEN-11** Do each piece of work once: compute what does not change before the loop, read and parse an input once,
+  and make one pass over the data where one pass is enough.
+- **GEN-12** Reach the network, a database or the disk in batches: one call for the whole set, not one call per item in
+  a loop. Independent slow calls run concurrently, with a limit on how many at once.
+- **GEN-13** Every cache, queue and buffer has a size limit and an eviction rule. A long-lived object keeps no
+  reference to the data of one request.
+- **GEN-14** Stream large data instead of loading it whole, and pass it on without copying.
 
 ## Examples
+
+### GEN-12: one call for the set
+
+<bad-example>
+
+```go
+for _, stopID := range stopIDs {
+	arrivals, err := client.Arrivals(ctx, stopID) // one request per stop
+	...
+}
+```
+
+</bad-example>
+
+<good-example>
+
+```go
+arrivals, err := client.ArrivalsForStops(ctx, stopIDs) // one request for all stops
+```
+
+</good-example>
 
 ### GEN-1, GEN-2: names carry the meaning
 

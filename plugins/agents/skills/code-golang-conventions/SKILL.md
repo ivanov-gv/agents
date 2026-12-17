@@ -1,12 +1,13 @@
 ---
 name: code-golang-conventions
-description: How Go code reads inside a function or type. Naming, mo options instead of pointers, lo and slices helpers, loops, nesting, comments, mutexes and generated data. Must use in all Go projects; read before writing, editing, reviewing or refactoring any Go code.
+description: How Go code reads and performs inside a function or type. Naming, mo options instead of pointers, lo and slices helpers, loops, nesting, comments, mutexes, generated data, and allocation-aware defaults. Must use in all Go projects; read before writing, editing, reviewing or refactoring any Go code.
 ---
 
 # Go conventions
 
 Project instructions win where they differ: follow them and report the conflict as a warning. Errors and logs follow
-`code-golang-errors`, packages and types `code-golang-structure`. Examples: [conventions](../../docs/golang/conventions.md).
+`code-golang-errors`, packages and types `code-golang-structure`. Examples: [conventions](../../docs/golang/conventions.md),
+[efficient defaults](../../docs/golang/efficient-defaults.md).
 
 ## Rules
 
@@ -31,3 +32,17 @@ Project instructions win where they differ: follow them and report the conflict 
 - **GO-CONV-12** Never reach through another struct's unexported fields (`tracker.tracker.state`): add a method. One
   name means one thing in a struct: no field and embedded type both called `tracker`.
 - **GO-CONV-13** No embedded JSON or other data parsed at run time: generate Go data into `gen/` at build time.
+- **GO-CONV-14** Preallocate when the size is known or bounded: `make([]Stop, 0, len(stopIDs))`,
+  `make(map[StationID]Stop, len(stations))`.
+- **GO-CONV-15** Collections hold values (`[]Stop`), not pointers (`[]*Stop`), unless items are shared or changed in
+  place.
+- **GO-CONV-16** Pass small structs and primitives by value. A pointer is for a value the callee changes, or an object
+  made once per process (config, server, service). Never return a pointer to a short-lived value for speed: it moves
+  to the heap and costs more than the copy.
+- **GO-CONV-17** In loops and per-request code, build a string with `strconv` and one `+` expression, or with
+  `strings.Builder` when it grows across a loop; not `fmt.Sprintf`, and never `+=` in a loop. `fmt` is fine on error
+  paths and at startup.
+- **GO-CONV-18** On per-item paths, use concrete types or generics, not `any`: a value put into an interface is
+  allocated on the heap.
+- **GO-CONV-19** Read large inputs as a stream (`json.NewDecoder(file)`, `bufio.Scanner`), not `os.ReadFile` and then
+  `json.Unmarshal`.

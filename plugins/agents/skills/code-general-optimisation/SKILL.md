@@ -5,6 +5,10 @@ description: General optimisation techniques and workflow. Read before any task 
 
 # Your algorithm
 
+Code already follows the efficient defaults in `code-general` (GEN-9 to GEN-14) and the language's skill (for Go,
+GO-CONV-14 to GO-CONV-19). Check the code against them first: a missing default is the cheapest fix and needs no
+benchmark. This workflow is for anything beyond them.
+
 1. Define the problem.
 2. Define metrics, write benchmarks to show the problem in numbers.
 3. Define the goal. For example, metric 1 must be improved by at least 10%.
@@ -21,7 +25,7 @@ Every optimisation effort must have a strategy with:
 - Concrete plan of implementation
 - Clearly defined success criteria
 
-Do not optimise by intuition.
+Do not optimise by intuition: a change beyond the defaults that costs readability needs numbers.
 
 General concerns:
 
