@@ -18,8 +18,8 @@ const config = json('plugins/agents/guidelines.json');
 const problems = [];
 const fail = msg => problems.push(msg);
 
-function checkRuleIds(skillTexts, docTexts) {
-  const problems = [];
+function collectRuleIds(skillTexts) {
+  const ruleProblems = [];
   const ruleIds = new Map();
   const prefixSkills = new Map();
   let ruleCount = 0;
@@ -35,41 +35,52 @@ function checkRuleIds(skillTexts, docTexts) {
         if (!line.trim() || line.startsWith('  ')) continue;
         const rule = line.match(/^- \*\*([A-Z]+(?:-[A-Z]+)*)-([1-9]\d*)\*\* \S/);
         if (!rule) {
-          problems.push(`${file}:${sectionIndex + 1}: invalid Rules line: ${JSON.stringify(line)}`);
+          ruleProblems.push(`${file}:${sectionIndex + 1}: invalid Rules line: ${JSON.stringify(line)}`);
           continue;
         }
 
         const [, prefix, number] = rule;
         const id = `${prefix}-${number}`;
         ruleCount++;
-        if (skillPrefix && skillPrefix !== prefix) problems.push(`${file}:${sectionIndex + 1}: skill uses multiple rule prefixes "${skillPrefix}" and "${prefix}"`);
+        if (skillPrefix && skillPrefix !== prefix) ruleProblems.push(`${file}:${sectionIndex + 1}: skill uses multiple rule prefixes "${skillPrefix}" and "${prefix}"`);
         skillPrefix ??= prefix;
         const prefixOwner = prefixSkills.get(prefix);
-        if (prefixOwner && prefixOwner !== skill) problems.push(`${file}:${sectionIndex + 1}: rule prefix "${prefix}" is shared by skills "${prefixOwner}" and "${skill}"`);
+        if (prefixOwner && prefixOwner !== skill) ruleProblems.push(`${file}:${sectionIndex + 1}: rule prefix "${prefix}" is shared by skills "${prefixOwner}" and "${skill}"`);
         else prefixSkills.set(prefix, skill);
-        if (ruleIds.has(id)) problems.push(`${file}:${sectionIndex + 1}: rule ID "${id}" is also defined at ${ruleIds.get(id)}`);
+        if (ruleIds.has(id)) ruleProblems.push(`${file}:${sectionIndex + 1}: rule ID "${id}" is also defined at ${ruleIds.get(id)}`);
         else ruleIds.set(id, `${file}:${sectionIndex + 1}`);
       }
     }
   }
 
-  const markdownFiles = [
+  return {ruleProblems, ruleIds, prefixSkills, ruleCount};
+}
+
+function findUndefinedCitations(skillTexts, docTexts, ruleIds, prefixSkills) {
+  const ruleProblems = [];
+  const citationFiles = [
     ...Object.entries(skillTexts).map(([skill, text]) => [`plugins/agents/skills/${skill}/SKILL.md`, text]),
-    ...Object.entries(docTexts).map(([doc, text]) => [`plugins/agents/${doc}`, text]),
+    ...Object.entries(docTexts),
   ];
-  for (const [file, text] of markdownFiles) {
+  for (const [file, text] of citationFiles) {
     const prose = text.replace(/```[\s\S]*?(?:```|$)/g, match => match.replace(/[^\n]/g, ' '));
     for (const match of prose.matchAll(/\b([A-Z]+(?:-[A-Z]+)*)-([1-9]\d*)\b/g)) {
       const [, prefix, number] = match;
       const id = `${prefix}-${number}`;
       if (prefixSkills.has(prefix) && !ruleIds.has(id)) {
         const line = prose.slice(0, match.index).split('\n').length;
-        problems.push(`${file}:${line}: cites undefined rule ID "${id}"`);
+        ruleProblems.push(`${file}:${line}: cites undefined rule ID "${id}"`);
       }
     }
   }
 
-  return {problems, ruleCount};
+  return ruleProblems;
+}
+
+function checkRuleIds(skillTexts, docTexts) {
+  const definitions = collectRuleIds(skillTexts);
+  const citationProblems = findUndefinedCitations(skillTexts, docTexts, definitions.ruleIds, definitions.prefixSkills);
+  return {problems: [...definitions.ruleProblems, ...citationProblems], ruleCount: definitions.ruleCount};
 }
 
 const skills = fs.readdirSync(path.join(plugin, 'skills'), {withFileTypes: true}).filter(e => e.isDirectory()).map(e => e.name).sort();
@@ -144,8 +155,12 @@ const markdownDocs = walk(docsDir).filter(f => f.endsWith('.md')).map(f => path.
 const skillDocs = walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.md') && path.basename(f) !== 'SKILL.md').map(f => path.relative(plugin, f));
 const skillTexts = Object.fromEntries(skills.map(skill => [skill, read(`plugins/agents/skills/${skill}/SKILL.md`)]));
 const docTexts = Object.fromEntries([
-  ...markdownDocs.map(doc => [`docs/${doc}`, fs.readFileSync(path.join(docsDir, doc), 'utf8')]),
-  ...skillDocs.map(doc => [doc, fs.readFileSync(path.join(plugin, doc), 'utf8')]),
+  ...markdownDocs.map(doc => [`plugins/agents/docs/${doc}`, fs.readFileSync(path.join(docsDir, doc), 'utf8')]),
+  ...skillDocs.map(doc => [`plugins/agents/${doc}`, fs.readFileSync(path.join(plugin, doc), 'utf8')]),
+  ['AGENTS.md', read('AGENTS.md')],
+  ['README.md', read('README.md')],
+  ['plugins/agents/agents/compliance-reviewer.md', reviewerMd],
+  ['plugins/agents/codex/agents/compliance-reviewer.toml', reviewerToml],
 ]);
 const ruleCheck = checkRuleIds(skillTexts, docTexts);
 for (const problem of ruleCheck.problems) fail(problem);
