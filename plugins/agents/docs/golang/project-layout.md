@@ -1,7 +1,7 @@
 ---
 summary: Reference layout of a Go service - directories, file names, and how a request flows through the layers.
-rules: ../../skills/code-golang-conventions/SKILL.md
-updated: 2026-11-01
+rules: ../../skills/code-golang-structure/SKILL.md
+updated: 2026-12-17
 ---
 
 # Go project layout
@@ -11,9 +11,10 @@ updated: 2026-11-01
 - `cmd/` — Executable entry points. One subdirectory per binary. Each contains only a `main.go` with minimal wiring
   (config loading, dependency init, server start).
 - `internal/` — Anything and everything unexportable to other repos (e.g. business logic, internal utils, etc.)
-- `internal/app/` — Core application/business logic. Orchestrates services.
-- `internal/client/` — External API and system clients. One subpackage per client (e.g. `git/`, `github/`, `auth/`).
-  Clients handle all communication with external systems and APIs.
+- `internal/app/` — Core application/business logic. Orchestrates services. One package, or `internal/app/<name>` per
+  app when the repository has several.
+- `internal/client/` — External API and system clients. One subpackage per outside system (e.g. `git/`, `github/`,
+  `kafka/`): the library for talking to it. Producers and consumers built on a client are separate packages.
 - `internal/config/` — Configuration loading from environment variables.
 - `internal/server/` — HTTP server, routing, request/response mapping.
 - `internal/service/` — Domain services. One package per concern (e.g. `parser/`, `render/`, `name/`). Services may have
@@ -33,7 +34,48 @@ updated: 2026-11-01
   and loaded by `Makefile` via `include .env`. See [service runtime](service-runtime.md).
 
 Every folder directly under `internal/` is a category (a type of structure such as `service/`, `client/`, `model/`),
-never an individual package. Individual packages live one level deeper inside their category folder.
+never an individual package. Individual packages live one level deeper inside their category folder. `app/` and
+`config/` are the exceptions.
+
+## Extending the layout
+
+The directories above are the base every service has, not a list of every allowed layer. Add a directory or a layer
+when a case needs it, and write down why in the project's docs. The one fixed rule: business logic and outside
+connectors never mix, and business logic reaches each connector through an interface it declares, so tests can mock
+or fake it.
+
+Examples of extensions:
+
+- `api/` — API sources: `.proto` files or an OpenAPI spec. The code generated from them goes to `gen/`.
+- `migrations/` — Database migrations, applied in order.
+- `internal/store/` or `internal/repository/` — Database access behind an interface, built on a database client.
+- `internal/producer/`, `internal/consumer/` — Message producers and consumers, one concern each, built on one
+  `internal/client/<broker>`.
+- A websocket package that both receives and sends messages: a server and a store at once, still free of business
+  logic.
+
+Example: a gRPC API with business logic, PostgreSQL, and Kafka in both directions.
+
+```text
+api/proto/orders/v1/orders.proto      gRPC contract source
+cmd/orders/main.go                    wiring: config, app, gRPC server, consumer, health checks, shutdown
+gen/proto/orders/v1/                  generated gRPC code
+gen/mocks/                            mocks of the interfaces app declares
+internal/app/app.go                   use cases; declares the interfaces of its connectors
+internal/client/kafka/kafka.go        the one Kafka client: connection, configuration
+internal/client/postgres/postgres.go  the database client
+internal/config/config.go             environment variables into Config
+internal/consumer/payment/payment.go  reads payment events, validates, maps, calls app, commits after success
+internal/model/order/order.go         order data and constants
+internal/producer/order/order.go      publishes order events
+internal/server/grpc/grpc.go          gRPC server, /healthz and /readyz
+internal/server/grpc/handler.go       validate, map, call app, map back, safe status on error
+internal/service/pricing/pricing.go   business rules on models
+internal/store/order/order.go         order rows behind the interface app declares
+migrations/001_create_orders.sql      schema
+test/orders_test.go                   integration tests: real gRPC calls, Postgres and Kafka in containers
+deploy/Dockerfile                     image
+```
 
 ## File names
 
@@ -41,6 +83,7 @@ never an individual package. Individual packages live one level deeper inside th
   `blacklist/blacklist.go`, `callback/callback.go`).
 - `const.go` — Package-level constants and variable declarations.
 - `errors.go` — Sentinel errors for the package (`var ErrSomething = errors.New(...)`).
+- `models.go` — In a client package: the structs of the outside API, mapped to internal models at the client.
 - `mapper.go` — Conversion functions between types of different layers/domains. Placed in the package that owns the
   conversion (e.g. `server/mapper.go` converts between Telegram API types and internal `model/message` types;
   `date/mapper.go` converts between `time.Time` and `int64`).

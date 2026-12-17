@@ -1,7 +1,7 @@
 {
-  "$comment": "Path scopes for `install.sh --claude-rules`, which writes each listed skill to a project's .claude/rules/agents-<skill>.md with `paths` frontmatter so Claude Code loads it when matching files are touched. `requires` lists files that must exist at the project root. The compliance-review skill also uses these scopes to decide which skills apply to a change. Skills not listed here are procedures loaded on demand.",
+  "$comment": "Every skill must stay within `skillMaxBytes`. Path scopes for `install.sh --claude-rules`, which writes each listed skill to a project's .claude/rules/agents-<skill>.md with `paths` frontmatter so Claude Code loads it when matching files are touched. `requires` lists files that must exist at the project root. The compliance-review skill also uses these scopes to decide which skills apply to a change. Skills not listed here are procedures loaded on demand.",
   "limits": {
-    "guidelineMaxBytes": 10240
+    "skillMaxBytes": 8192
   },
   "guidelines": [
     {
@@ -15,6 +15,14 @@
     {
       "skill": "code-golang-conventions",
       "paths": ["**/*.go", "**/go.mod", "**/go.sum", "**/go.work"]
+    },
+    {
+      "skill": "code-golang-errors",
+      "paths": ["**/*.go"]
+    },
+    {
+      "skill": "code-golang-structure",
+      "paths": ["**/*.go", "**/go.mod", "**/go.work"]
     },
     {
       "skill": "code-golang-testing",

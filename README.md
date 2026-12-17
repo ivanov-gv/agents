@@ -32,7 +32,7 @@ The content is split three ways, following the knowledge / rules / procedures mo
 
 | Kind | How it is used | Skills |
 | --- | --- | --- |
-| **Must-follow guidelines.** These should hold whenever you touch matching files. | The model loads them by description. Their path scopes in [guidelines.json](plugins/agents/guidelines.json) tell the compliance reviewer which apply to a change, and `install.sh --claude-rules` can turn them into a project's `.claude/rules`. | `code-general`, `code-general-testing`, `code-golang-conventions`, `code-golang-testing`, `code-golang-lint`, `code-golang-docker`, `cicd-github`, `cicd-general`, `code-general-documentation` |
+| **Must-follow guidelines.** These should hold whenever you touch matching files. | The model loads them by description. Their path scopes in [guidelines.json](plugins/agents/guidelines.json) tell the compliance reviewer which apply to a change, and `install.sh --claude-rules` can turn them into a project's `.claude/rules`. | `code-general`, `code-general-testing`, `code-golang-conventions`, `code-golang-errors`, `code-golang-structure`, `code-golang-testing`, `code-golang-lint`, `code-golang-docker`, `cicd-github`, `cicd-general`, `code-general-documentation` |
 | **Procedures and reference.** Use these on demand. | Skill registry only | `code-general-optimisation`, `code-golang-optimisation`, `contribute-cli`, `compliance-review`, `developer-subagents` |
 
 ### Hooks
@@ -64,7 +64,7 @@ git clone https://github.com/ivanov-gv/agents.git
 
 ## Verify after installing or upgrading an agent
 
-1. Make a small change in a Go repository and ask for the compliance review. Expect its report to list `code-general` and `code-golang-conventions` among the rule sources.
+1. Make a small change in a Go repository and ask for the compliance review. Expect its report to list `code-general` and the `code-golang-*` skills among the rule sources.
 2. Give a small representative task and check that the output follows the guideline. Being loaded does not prove it was followed.
 
 ## Repository layout

@@ -3,44 +3,26 @@ name: code-golang-optimisation
 description: Optimisation guidelines specific for Golang code. Read before refactoring and optimising any Golang code.
 ---
 
-# Optimisation
+# Go optimisation
 
-Main concerns:
+Start from the defaults every Go change already follows: GO-CONV-14 to GO-CONV-19 in `code-golang-conventions`, with
+their reasons in [efficient defaults](../../docs/golang/efficient-defaults.md). Check the code against them first; a
+missing default is the cheapest fix. Everything below changes code for measured speed, so it follows the workflow in
+`code-general-optimisation`: a benchmark before and after.
 
-- Execution time
-- Used amount of memory
+Main concerns: execution time and memory used.
 
-# Execution time
+## Find the cost
 
-## Garbage collector
+- CPU and heap profiles: `go test -bench . -benchmem -cpuprofile cpu.out -memprofile mem.out`, then `go tool pprof`.
+- What escapes to the heap and why it costs: [efficient defaults](../../docs/golang/efficient-defaults.md#why-allocations-matter).
+- Allocations per operation: `-benchmem`, or `testing.AllocsPerRun` in a test that guards a hot path.
 
-- GC has stop-the-world events, which might result in latencies
-- The fewer heap allocations your code makes, the less often GC runs, and the less STW pressure you produce
-- Each allocation goes through mallocgc(), which checks the GC trigger threshold — so allocations are indirect votes
-  toward the next GC cycle
+## Reduce the cost
 
-## Allocations
-
-- Fewer allocations is better
-    - Preallocate structs such as maps and slices when the size is known
-    - Reuse objects with sync.Pool for frequently allocated, short-lived structs (e.g. buffers, request objects)
-    - Avoid fmt.Sprintf in hot paths — prefer strconv or strings.Builder
-- Prefer stack allocations over heap allocations — stack is cheap (no GC involvement, just a pointer bump)
-- Use escape analysis to understand what escapes to the heap: go build -gcflags='-m' ./...
-- Common escape causes:
-    - Returning a pointer to a local variable
-    - Storing a value in an interface (causes boxing)
-    - Closures capturing variables
-    - Appending to a slice that grows beyond its initial capacity
-    - Sending a value to a channel by pointer
-
-### Stack vs Heap: Pointer and Value Passing Semantics in Go
-
-1. **Pass structs as pointers, only if the pointer does not escape.** Write code that avoids escape — don't return them
-   from constructors, don't store them in heap-allocated containers, don't send them through interfaces or channels.
-   Verify with `-gcflags='-m'`
-2. **Use an escaping pointer only** when the object must outlive its stack frame, allocated once per runtime (config,
-   singleton, server instance)
-3. **Use value for primitives and trivially small types** — where pointer indirection adds more complexity than the copy
-   costs
-4. **Never** use a short-lived escaping pointer for performance — always slower than a value copy at any size
+- Reuse frequently allocated, short-lived objects (buffers, request objects) with `sync.Pool`, and reset them before
+  putting them back.
+- Remove the escapes the `-m` output shows on hot paths, beyond what GO-CONV-16 and GO-CONV-18 already cover: capturing
+  closures in the loop, appends past capacity.
+- Reuse slices across iterations with `slice = slice[:0]` when the old contents are no longer needed.
+- Measure latency as well as throughput: allocation cost shows as GC cycles and mark assist on the request path.

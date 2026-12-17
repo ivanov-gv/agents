@@ -5,50 +5,53 @@ description: Linting Golang source code with golangci-lint. Use for configuring 
 
 # Linting
 
-Run with: `golangci-lint run ./...`
+Project instructions win where they differ: follow them and report the conflict as a warning.
 
-Configuration lives in `.golangci.yml`. The linter config must **not** contain global exceptions, ignored rules, or
-suppression lists. All linter rules apply everywhere.
+## Rules
 
-## Magic numbers (`mnd` linter)
+- **GO-LINT-1** Run `golangci-lint run ./...` and fix every finding before committing; CI runs the same linter and
+  blocks the merge.
+- **GO-LINT-2** `.golangci.yml` has no global exceptions, ignored rules or suppression lists: every rule applies
+  everywhere.
+- **GO-LINT-3** Fix a finding rather than suppress it. A false positive is suppressed on its exact line, with the
+  linter's name and the reason: `//nolint:mnd // split into host:path`, never a bare `//nolint`.
+- **GO-LINT-4** A number with a meaning someone might look for or change is a named constant. `//nolint:mnd` is only
+  for structural numbers such as split counts and the length checks that mirror them.
+- **GO-LINT-5** `mnd` ignores 0 and 1, so a gocritic `ruleguard` rule reports reads of `x[0]` and `x[len(x)-1]` on
+  slices (GO-CONV-6). Add it when a project lacks it. A write to the first or last element is not a read:
+  `//nolint:gocritic // write`.
+- **GO-LINT-6** Enable `prealloc` and `perfsprint` (with its `strconcat` check): they catch the simple cases of
+  GO-CONV-14 and GO-CONV-17.
 
-The `mnd` linter flags numeric literals. The correct fix depends on whether the number has domain meaning:
+## Examples
 
-**Use a named constant** when the number has domain/business meaning — it represents a chosen value that someone might
-need to find, understand, or change:
+### GO-LINT-4: constant or nolint
+
 ```go
 const deviceFlowPollInterval = 5 * time.Second // RFC 8628 §3.5
 const configDirPermissions = 0700               // owner-only access
 const defaultPageSize = 20
-const replyArgCount = 2 // <comment-id> <body>
-```
 
-**Use `//nolint:mnd`** only when the number is purely structural and has no meaning beyond the syntax — e.g. split
-counts, slice index bounds, or length checks that mirror the split:
-```go
 parts := strings.SplitN(remote, ":", 2) //nolint:mnd // split into host:path
 if len(parts) != 2 {                    //nolint:mnd // expect host and path
 ```
 
-Rule of thumb: if you can give the number a meaningful name, make it a constant. If the only name you can think of is
-`two` or `splitCount`, use `//nolint:mnd`.
+If the only name you can find is `two` or `splitCount`, the number is structural.
 
-## Handling other false positives
-
-When a linter reports a false positive, suppress it at the exact line with a `//nolint` comment that specifies the
-linter name and explains why:
+### GO-LINT-5: the ruleguard rule
 
 ```go
-parts := strings.SplitN(remote, ":", 2) //nolint:mnd // split into host:path
+//go:build ruleguard
+
+package gorules
+
+import "github.com/quasilyte/go-ruleguard/dsl"
+
+func firstAndLast(m dsl.Matcher) {
+	m.Match(`$x[0]`).Where(m["x"].Type.Underlying().Is(`[]$_`)).Report(`use lo.First($x) (GO-CONV-6)`)
+	m.Match(`$x[len($x)-1]`).Where(m["x"].Type.Underlying().Is(`[]$_`)).Report(`use lo.Last($x) (GO-CONV-6)`)
+}
 ```
 
-Rules:
-- Always specify the linter name: `//nolint:mnd`, never bare `//nolint`.
-- Always add a `//` comment after the directive explaining **why** it is a false positive.
-- Never add global exceptions to `.golangci.yml` — each suppression must be local and justified.
-- Fix the issue instead of suppressing whenever possible.
-
-## Pay attention to linter output
-
-Before committing, run `golangci-lint run ./...` and fix every issue. The CI pipeline runs the same linter and will
-block merges on violations.
+Enable it in golangci-lint v2's `.golangci.yml` under `gocritic` with `enabled-checks: [ruleguard]` and
+`settings.ruleguard.rules: "${base-path}/gorules/*.go"`.
