@@ -36,8 +36,8 @@ rules.
 
 ## How rules reach a developer and its subagents
 
-A test rule ("every file you create starts with `probe:<channel>`") was given through one channel at a time. The main
-agent created one file and handed a second to a subagent word for word.
+Measured with a test rule given through one channel at a time, checked in a file the main agent wrote and one its
+subagent wrote.
 
 | Harness | Reaches the main agent | Also reaches its subagents |
 | --- | --- | --- |
@@ -54,7 +54,10 @@ agent created one file and handed a second to a subagent word for word.
 - Antigravity's `.agents/rules` and `.agent/rules` folders did not load.
 - A Claude Code subagent started with the Agent tool runs in the lead's directory, so a Claude developer runs as
   `claude -p` inside the worktree (`run-claude.sh`). `--model` picks the model; with the Agent tool, `model` picks it
-  per call, and each subagent reported the model it was given.
+  per call, and each subagent reported the model it was given. The lead's own model is the session's (`claude --model
+  opus` or `/model`); an Agent call without `model` inherits it, `agents:compliance-reviewer` included.
+- `run-claude.sh` denies the Agent tool, `git push` and the agent CLIs; the user's deny rules also apply. Other Bash
+  commands are allowed, so the worktree is not a sandbox: check after each run that nothing changed outside it.
 
 A read-only Codex reviewer works from files: save `git diff <base>...HEAD > .build/review.diff` and the task brief in
 the worktree and point it at both. Its sandbox may lack network and block git subprocesses, so run heavy checks
