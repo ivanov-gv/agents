@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Repository checks: node scripts/check.mjs (run before committing).
 // - every skill has name (= directory) and a non-empty one-line description
-// - guidelines.json (path scopes for install.sh --claude-rules) references existing skills with bounded sizes
+// - guidelines.json references existing skills; every SKILL.md stays within skillMaxBytes
+// - Rules sections use unique IDs, and Markdown cites only defined IDs
 // - Claude and Codex manifests agree on name/version/description; both marketplaces point at the plugin
 // - AGENTS.md/README.md mention every skill, so docs cannot silently go stale
 import fs from 'node:fs';
@@ -13,13 +14,71 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const plugin = path.join(root, 'plugins/agents');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const json = f => JSON.parse(read(f));
+const config = json('plugins/agents/guidelines.json');
 const problems = [];
 const fail = msg => problems.push(msg);
+
+function checkRuleIds(skillTexts, docTexts) {
+  const problems = [];
+  const ruleIds = new Map();
+  const prefixSkills = new Map();
+  let ruleCount = 0;
+
+  for (const [skill, text] of Object.entries(skillTexts)) {
+    const file = `plugins/agents/skills/${skill}/SKILL.md`;
+    const lines = text.split('\n');
+    let skillPrefix;
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+      if (!/^## Rules\s*$/.test(lines[lineIndex])) continue;
+      for (let sectionIndex = lineIndex + 1; sectionIndex < lines.length && !/^#{1,2} /.test(lines[sectionIndex]); sectionIndex++) {
+        const line = lines[sectionIndex];
+        if (!line.trim() || line.startsWith('  ')) continue;
+        const rule = line.match(/^- \*\*([A-Z]+(?:-[A-Z]+)*)-([1-9]\d*)\*\* \S/);
+        if (!rule) {
+          problems.push(`${file}:${sectionIndex + 1}: invalid Rules line: ${JSON.stringify(line)}`);
+          continue;
+        }
+
+        const [, prefix, number] = rule;
+        const id = `${prefix}-${number}`;
+        ruleCount++;
+        if (skillPrefix && skillPrefix !== prefix) problems.push(`${file}:${sectionIndex + 1}: skill uses multiple rule prefixes "${skillPrefix}" and "${prefix}"`);
+        skillPrefix ??= prefix;
+        const prefixOwner = prefixSkills.get(prefix);
+        if (prefixOwner && prefixOwner !== skill) problems.push(`${file}:${sectionIndex + 1}: rule prefix "${prefix}" is shared by skills "${prefixOwner}" and "${skill}"`);
+        else prefixSkills.set(prefix, skill);
+        if (ruleIds.has(id)) problems.push(`${file}:${sectionIndex + 1}: rule ID "${id}" is also defined at ${ruleIds.get(id)}`);
+        else ruleIds.set(id, `${file}:${sectionIndex + 1}`);
+      }
+    }
+  }
+
+  const markdownFiles = [
+    ...Object.entries(skillTexts).map(([skill, text]) => [`plugins/agents/skills/${skill}/SKILL.md`, text]),
+    ...Object.entries(docTexts).map(([doc, text]) => [`plugins/agents/${doc}`, text]),
+  ];
+  for (const [file, text] of markdownFiles) {
+    const prose = text.replace(/```[\s\S]*?(?:```|$)/g, match => match.replace(/[^\n]/g, ' '));
+    for (const match of prose.matchAll(/\b([A-Z]+(?:-[A-Z]+)*)-([1-9]\d*)\b/g)) {
+      const [, prefix, number] = match;
+      const id = `${prefix}-${number}`;
+      if (prefixSkills.has(prefix) && !ruleIds.has(id)) {
+        const line = prose.slice(0, match.index).split('\n').length;
+        problems.push(`${file}:${line}: cites undefined rule ID "${id}"`);
+      }
+    }
+  }
+
+  return {problems, ruleCount};
+}
 
 const skills = fs.readdirSync(path.join(plugin, 'skills'), {withFileTypes: true}).filter(e => e.isDirectory()).map(e => e.name).sort();
 for (const skill of skills) {
   const file = `plugins/agents/skills/${skill}/SKILL.md`;
-  const fm = read(file).match(/^---\n([\s\S]*?)\n---\n/);
+  const skillText = read(file);
+  const size = Buffer.byteLength(skillText, 'utf8');
+  if (size > config.limits.skillMaxBytes) fail(`skills/${skill}: ${size} bytes exceeds ${config.limits.skillMaxBytes}; split it or move examples to docs`);
+  const fm = skillText.match(/^---\n([\s\S]*?)\n---\n/);
   if (!fm) { fail(`${file}: missing YAML frontmatter`); continue; }
   const fields = Object.fromEntries(fm[1].split('\n').map(l => l.match(/^(\w[\w-]*):\s*(.*)$/)).filter(Boolean).map(m => [m[1], m[2]]));
   if (fields.name !== skill) fail(`${file}: name must be "${skill}"`);
@@ -30,7 +89,6 @@ for (const skill of skills) {
   for (const key of Object.keys(fields)) if (!['name', 'description'].includes(key)) fail(`${file}: unsupported frontmatter field "${key}"`);
 }
 
-const config = json('plugins/agents/guidelines.json');
 const seen = new Set();
 for (const g of config.guidelines) {
   if (!skills.includes(g.skill)) fail(`guidelines.json: unknown skill ${g.skill}`);
@@ -38,8 +96,6 @@ for (const g of config.guidelines) {
   seen.add(g.skill);
   if (!g.paths?.length) fail(`guidelines.json: ${g.skill} has no paths`);
   for (const key of Object.keys(g)) if (!['skill', 'paths', 'requires'].includes(key)) fail(`guidelines.json: ${g.skill} has unsupported field "${key}"`);
-  const size = skills.includes(g.skill) ? fs.statSync(path.join(plugin, 'skills', g.skill, 'SKILL.md')).size : 0;
-  if (size > config.limits.guidelineMaxBytes) fail(`skills/${g.skill}: ${size} bytes exceeds ${config.limits.guidelineMaxBytes}; .claude/rules load it whole, so split or trim it`);
 }
 
 const claude = json('plugins/agents/.claude-plugin/plugin.json');
@@ -84,6 +140,84 @@ if (!skills.includes('compliance-review')) fail('skills/compliance-review is mis
 const walk = dir => fs.readdirSync(dir, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const docsDir = path.join(plugin, 'docs');
 const docs = walk(docsDir).filter(f => f.endsWith('.md') && path.basename(f) !== 'README.md').map(f => path.relative(docsDir, f));
+const markdownDocs = walk(docsDir).filter(f => f.endsWith('.md')).map(f => path.relative(docsDir, f));
+const skillDocs = walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.md') && path.basename(f) !== 'SKILL.md').map(f => path.relative(plugin, f));
+const skillTexts = Object.fromEntries(skills.map(skill => [skill, read(`plugins/agents/skills/${skill}/SKILL.md`)]));
+const docTexts = Object.fromEntries([
+  ...markdownDocs.map(doc => [`docs/${doc}`, fs.readFileSync(path.join(docsDir, doc), 'utf8')]),
+  ...skillDocs.map(doc => [doc, fs.readFileSync(path.join(plugin, doc), 'utf8')]),
+]);
+const ruleCheck = checkRuleIds(skillTexts, docTexts);
+for (const problem of ruleCheck.problems) fail(problem);
+
+const ruleFixtures = [
+  {
+    name: 'bullet without ID',
+    skills: {fixture: '## Rules\n- A rule without an ID\n'},
+    docs: {},
+    expected: 'invalid Rules line: "- A rule without an ID"',
+  },
+  {
+    name: 'leading-zero ID',
+    skills: {fixture: '## Rules\n- **GO-ERR-01** Invalid ID\n'},
+    docs: {},
+    expected: 'invalid Rules line: "- **GO-ERR-01** Invalid ID"',
+  },
+  {
+    name: 'lowercase ID',
+    skills: {fixture: '## Rules\n- **go-err-1** Invalid ID\n'},
+    docs: {},
+    expected: 'invalid Rules line: "- **go-err-1** Invalid ID"',
+  },
+  {
+    name: 'two prefixes in one skill',
+    skills: {fixture: '## Rules\n- **GO-ERR-1** First\n- **GO-HTTP-1** Second\n'},
+    docs: {},
+    expected: 'skill uses multiple rule prefixes',
+  },
+  {
+    name: 'one prefix in two skills',
+    skills: {
+      first: '## Rules\n- **GO-ERR-1** First\n',
+      second: '## Rules\n- **GO-ERR-2** Second\n',
+    },
+    docs: {},
+    expected: 'rule prefix "GO-ERR" is shared by skills',
+  },
+  {
+    name: 'duplicate ID',
+    skills: {fixture: '## Rules\n- **GO-ERR-1** First\n- **GO-ERR-1** Duplicate\n'},
+    docs: {},
+    expected: 'rule ID "GO-ERR-1" is also defined',
+  },
+  {
+    name: 'prose inside Rules',
+    skills: {fixture: '## Rules\nThis is not a rule\n'},
+    docs: {},
+    expected: 'invalid Rules line: "This is not a rule"',
+  },
+  {
+    name: 'cited unknown ID',
+    skills: {fixture: '## Rules\n- **GO-ERR-1** Defined\n'},
+    docs: {'docs/reference': 'See GO-ERR-99.\n'},
+    expected: 'cites undefined rule ID "GO-ERR-99"',
+  },
+  {
+    name: 'valid section and document citations',
+    skills: {fixture: '## Rules\n- **GO-ERR-1** Defined\n  Continuation.\n'},
+    docs: {'docs/reference': '## GO-ERR-1: x\nUTF-8\n```\nGO-ERR-99\n```\n'},
+    expected: '',
+  },
+];
+for (const fixture of ruleFixtures) {
+  const result = checkRuleIds(fixture.skills, fixture.docs);
+  if (fixture.expected && (result.problems.length !== 1 || !result.problems[0].includes(fixture.expected))) {
+    fail(`checkRuleIds fixture "${fixture.name}" did not fail as expected: ${result.problems.join('; ') || 'no findings'}`);
+  } else if (!fixture.expected && result.problems.length) {
+    fail(`checkRuleIds fixture "${fixture.name}" unexpectedly failed: ${result.problems.join('; ')}`);
+  }
+}
+
 const docsIndex = fs.readFileSync(path.join(docsDir, 'README.md'), 'utf8');
 for (const doc of docs) {
   if (!docsIndex.includes(`](${doc})`)) fail(`docs/README.md: does not index ${doc}`);
@@ -180,4 +314,4 @@ if (problems.length) {
   console.error(problems.map(p => `check: ${p}`).join('\n'));
   process.exit(1);
 }
-console.log(`check: OK (${skills.length} skills, ${config.guidelines.length} path-scoped)`);
+console.log(`check: OK (${skills.length} skills, ${config.guidelines.length} path-scoped, ${ruleCheck.ruleCount} rules)`);
