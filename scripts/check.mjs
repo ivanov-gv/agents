@@ -233,6 +233,58 @@ for (const fixture of ruleFixtures) {
   }
 }
 
+const selectRulesScript = path.join(plugin, 'skills/developer-subagents/scripts/select-rules.mjs');
+const developerRules = read('plugins/agents/skills/developer-subagents/developer-rules.md');
+const selectRulesFixtures = [
+  {
+    name: 'selected skills',
+    args: ['code-general', 'code-golang-errors'],
+    status: 0,
+    check: result => {
+      const generalPosition = result.stdout.indexOf('# Rules from code-general');
+      const errorsPosition = result.stdout.indexOf('# Rules from code-golang-errors');
+      if (!result.stdout.startsWith(developerRules.split('\n')[0])) return 'output must start with developer-rules.md';
+      if (!result.stdout.includes('**GEN-1**') || !result.stdout.includes('**GO-ERR-1**')) return 'output must include each skill\'s rules';
+      if (result.stdout.includes('## Rules')) return 'output must omit Rules headings';
+      if (generalPosition < 0 || errorsPosition < 0 || generalPosition > errorsPosition) return 'output must preserve skill order';
+      return '';
+    },
+  },
+  {
+    name: 'duplicate skill',
+    args: ['code-general', 'code-general'],
+    status: 0,
+    check: result => (result.stdout.match(/^# Rules from code-general$/gm) ?? []).length === 1 ? '' : 'skill rules must appear once',
+  },
+  {
+    name: 'skill without Rules section',
+    args: ['cicd-general'],
+    status: 0,
+    check: result => result.stdout.includes('# CI/CD pipeline rules') ? '' : 'output must include the skill body after frontmatter',
+  },
+  {
+    name: 'unknown skill',
+    args: ['no-such-skill'],
+    status: 1,
+    check: result => result.stdout === '' && result.stderr.includes(`Known skills: ${skills.join(', ')}`) ? '' : 'must list known skills to stderr and print nothing to stdout',
+  },
+  {
+    name: 'no skills',
+    args: [],
+    status: 0,
+    check: result => result.stdout === developerRules ? '' : 'must print only developer-rules.md',
+  },
+];
+for (const fixture of selectRulesFixtures) {
+  const result = spawnSync(process.execPath, [selectRulesScript, ...fixture.args], {encoding: 'utf8'});
+  if (result.error || result.status !== fixture.status) {
+    fail(`select-rules fixture "${fixture.name}" failed: ${result.error ?? `exit ${result.status}, expected ${fixture.status}`}`);
+    continue;
+  }
+  const problem = fixture.check(result);
+  if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
+}
+
 const docsIndex = fs.readFileSync(path.join(docsDir, 'README.md'), 'utf8');
 for (const doc of docs) {
   if (!docsIndex.includes(`](${doc})`)) fail(`docs/README.md: does not index ${doc}`);

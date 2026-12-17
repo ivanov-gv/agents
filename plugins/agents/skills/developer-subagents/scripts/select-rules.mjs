@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
+const skillsDirectory = path.resolve(scriptDirectory, '..', '..');
+const skillNames = fs.readdirSync(skillsDirectory, {withFileTypes: true})
+  .filter(entry => entry.isDirectory())
+  .map(entry => entry.name)
+  .sort();
+const knownSkills = new Set(skillNames);
+
+function readSkillRules(skill) {
+  const skillPath = path.join(skillsDirectory, skill, 'SKILL.md');
+  const skillText = fs.readFileSync(skillPath, 'utf8');
+  const body = skillText.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
+  const lines = body.split(/\r?\n/);
+  const rulesIndex = lines.findIndex(line => /^## Rules\s*$/.test(line));
+  if (rulesIndex < 0) return body.trim();
+
+  const nextSectionIndex = lines.findIndex((line, index) => index > rulesIndex && /^#{1,2} /.test(line));
+  return lines.slice(rulesIndex + 1, nextSectionIndex < 0 ? undefined : nextSectionIndex).join('\n').trim();
+}
+
+const requestedSkills = [...new Set(process.argv.slice(2))];
+const unknownSkills = requestedSkills.filter(skill => !knownSkills.has(skill));
+if (unknownSkills.length) {
+  process.stderr.write(`Unknown skill: ${unknownSkills.join(', ')}\nKnown skills: ${skillNames.join(', ')}\n`);
+  process.exitCode = 1;
+} else {
+  const developerRulesPath = path.resolve(scriptDirectory, '..', 'developer-rules.md');
+  const developerRules = fs.readFileSync(developerRulesPath, 'utf8');
+  if (!requestedSkills.length) {
+    process.stdout.write(developerRules);
+  } else {
+    const output = [developerRules.trimEnd()];
+    for (const skill of requestedSkills) output.push(`# Rules from ${skill}\n${readSkillRules(skill)}`);
+    process.stdout.write(`${output.join('\n\n')}\n`);
+  }
+}
