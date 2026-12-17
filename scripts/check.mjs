@@ -116,7 +116,9 @@ for (const script of shellScripts) {
 }
 
 const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');
+const longCommand = ['/p/run-junie.sh wt log "t"', 'x'.repeat(100 * 1024)].join('\n');
 const checklistFixtures = [
+  [longCommand, true],
   ['~/x/scripts/run-junie.sh wt log "task"', true],
   ['MODEL=a bash /p/run-agy.sh wt log "t"', true],
   ['cd wt && /p/run-opencode.sh wt m log "t"', true],

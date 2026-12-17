@@ -2,7 +2,8 @@
 set -euo pipefail
 
 command=$(jq -r '.tool_input.command // ""')
-if ! printf '%s\n' "$command" | grep -Eq '(^|[;&|])[[:space:]]*([[:alpha:]_][[:alnum:]_]*=[^[:space:];&|]*[[:space:]]+)*(bash[[:space:]]+|sh[[:space:]]+)?([^[:space:];&|]*/)?run-(junie|opencode|agy)\.sh([[:space:];&|]|$)'; then
+# Match only runner-start lines; grep is line-based, so \n would match the letter n here.
+if ! grep -Eq '(^|[;&|])[[:space:]]*([[:alpha:]_][[:alnum:]_]*=[^[:space:];&|]*[[:space:]]+)*(bash[[:space:]]+|sh[[:space:]]+)?([^[:space:];&|]*/)?run-(junie|opencode|agy)\.sh([[:space:];&|]|$)' <<<"$command"; then
   exit 0
 fi
 
