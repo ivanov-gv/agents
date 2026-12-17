@@ -34,6 +34,35 @@ rules.
 | Junie `junie-lite` | 2 | 448 s | silently dropped a change from the target branch |
 | opencode `big-pickle` | 2 | 674 s | stale contract rows in an architecture doc |
 
+## How rules reach a developer and its subagents
+
+Measured with a test rule given through one channel at a time, checked in a file the main agent wrote and one its
+subagent wrote.
+
+| Harness | Reaches the main agent | Also reaches its subagents |
+| --- | --- | --- |
+| Claude Code | prompt, `--append-system-prompt`, an agent definition's body | an agent definition's body; the prompt of the Agent call |
+| Junie | prompt, `--system-prompt`, `--ide-guidelines` file | project `AGENTS.md` or `.junie/guidelines.md` (Junie has no built-in subagent; it starts another CLI) |
+| Antigravity | prompt | project `AGENTS.md`, `GEMINI.md` (`invoke_subagent` subagents) |
+
+- A prompt or a flag reaches only the agent it is given to; a file the harness loads by default reaches every agent
+  started in that folder.
+- Junie's `--guidelines-filename` replaces the project's AGENTS.md; `--ide-guidelines` adds to it.
+- Claude Code does not pass a project CLAUDE.md to a subagent, and a format rule in CLAUDE.md did not change the main
+  agent's output with Haiku or Sonnet. Claude Code does not load AGENTS.md at all. Path-scoped `.claude/rules` load
+  when a matching file is read, not when a new one is created.
+- Antigravity's `.agents/rules` and `.agent/rules` folders did not load.
+- A Claude Code subagent started with the Agent tool runs in the lead's directory, so a Claude developer runs as
+  `claude -p` inside the worktree (`run-claude.sh`). `--model` picks the model; with the Agent tool, `model` picks it
+  per call, and each subagent reported the model it was given. The lead's own model is the session's (`claude --model
+  opus` or `/model`); an Agent call without `model` inherits it, `agents:compliance-reviewer` included.
+- `run-claude.sh` denies the Agent tool, `git push` and the agent CLIs; the user's deny rules also apply. Other Bash
+  commands are allowed, so the worktree is not a sandbox: check after each run that nothing changed outside it.
+
+A read-only Codex reviewer works from files: save `git diff <base>...HEAD > .build/review.diff` and the task brief in
+the worktree and point it at both. Its sandbox may lack network and block git subprocesses, so run heavy checks
+yourself.
+
 ## Incidents behind the rules
 
 - **Line budgets:** under a 100-line AGENTS.md limit, a developer shortened rules it did not own (ownership lines,

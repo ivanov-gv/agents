@@ -1,6 +1,6 @@
 ---
 name: developer-subagents
-description: Lead a developer subagent (Junie, Antigravity, opencode) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
+description: Lead a developer subagent (Claude Code, Junie, Antigravity, opencode) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
 ---
 
 # Developer subagents
@@ -15,11 +15,12 @@ these rules:
 Score a developer by the time from the first prompt to a result you would approve, including every review round. A
 fast first pass that needs three rounds loses.
 
-1. Use the developers and models the owner names. Without that, check which CLIs work (`agy`, `junie`, `opencode`)
-   with a one-line task and measure them on a small real step.
+1. Use the developers and models the owner names. Without that, check which CLIs work (`claude`, `agy`, `junie`,
+   `opencode`) with a one-line task and measure them on a small real step.
 2. Match the model to the step: small mechanical steps to the smallest fast model (Junie `junie-lite`); steps that need
-   reasoning to a middle model (Antigravity, Gemini 4 Carbon at medium effort). Quota-limited models: read their usage
-   before and after each step and do not start a long step on a nearly spent limit.
+   reasoning to a middle model (Antigravity, Gemini 4 Carbon at medium effort; Claude Sonnet). Quota-limited models:
+   read their usage before and after each step and do not start a long step on a nearly spent limit. Claude developers
+   share the lead's own Claude limits.
 3. opencode is a fallback. Its free models come and go: check `opencode models` first.
 4. A second model as reviewer on a risky change.
 5. Keep a scoreboard of every step (date, step, tool, model and effort, rounds, minutes, quota, verdict) and re-measure
@@ -31,13 +32,14 @@ The runners in [scripts/](scripts/) prepend [developer-rules.md](developer-rules
 `$AGENTS_LOG_DIR/<log-name>.log` (default directory `~/.agents/logs`) and print the exit status, duration and log tail.
 Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own log and loop.
 
-- opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path).
-  - opencode is often not on PATH (`~/.opencode/bin/opencode`). A review round continues the same session: find it
-    with `opencode session list` in the worktree, then
-    `opencode run --auto --session <id> --model <model> "<review notes>"`.
-- Antigravity: no runner ships in this plugin yet (planned with the lead skill, ivanov-gv/agents#20). Until then,
-  prepend [developer-rules.md](developer-rules.md) to the task yourself, run `agy --print` from the worktree, and
-  continue a review round with `--conversation <id>`.
+- opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path,
+  often `~/.opencode/bin/opencode`). Review round: `opencode run --auto --session <id> --model <model> "<notes>"`,
+  with the ID from `opencode session list` in the worktree.
+- Antigravity: no runner ships yet (ivanov-gv/agents#20). Prepend [developer-rules.md](developer-rules.md) to the task,
+  run `agy --print` from the worktree, and continue a review round with `--conversation <id>`.
+- Claude Code: `MODEL=<model> scripts/run-claude.sh [--resume] <worktree> <log-name> "<task>"`, any `claude --model`
+  value (default `claude-sonnet-5-5`). Never start a Claude developer with the Agent tool: it runs in the lead's
+  directory, not the worktree.
 - Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. For a review round use
   `scripts/run-junie.sh --resume <worktree> <log-name> "<review notes>"`; say "one new commit on top; do not amend".
   Resume selects the newest indexed session for that worktree and fails if none exists; it requires `jq`.
@@ -84,13 +86,14 @@ limits.
   change or that the design matches the owner's model.
 - Check your own review notes against the same rules before you send them. A convenient fix you suggest can break a
   rule the task itself stated.
-- Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done.
+- Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done. In
+  Claude Code: the Agent tool with `agents:compliance-reviewer` and a `model` per call. Put the request and the rules
+  in its prompt; nothing else reliably reaches a subagent
+  ([how rules reach agents](../../docs/agents/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
 - Recheck the result as the owner will see it. A preview for approval is the build dev will run (see `cicd-general`,
   approval is artifact identity); after merge, compare dev with the approved artifact and screenshots. A PR claim
   names the check that proves it on the real artifact.
 - Confirm each new test runs in its project's test target: a test in a directory the target skips proves nothing.
-- For a read-only Codex reviewer, save `git diff <base>...HEAD > .build/review.diff` and the task brief in the
-  worktree, point it at both, and run heavy checks yourself. Its sandbox may lack network and block git subprocesses.
 - After each run, check that nothing changed outside the worktree: `git status` in other checkouts, new files under
   `~/.local` and `~/.config`, replaced tools or extensions. Revert and report anything you find.
 

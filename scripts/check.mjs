@@ -283,6 +283,7 @@ const checklistFixtures = [
   ["exec env nohup time bash -x '/p/run-junie.sh' wt log t", true],
   ['AGENTS_LOG_DIR="/tmp/a b" /p/run-junie.sh wt log t', true],
   ['~/x/scripts/run-junie.sh wt log "task"', true],
+  ['MODEL=claude-haiku-5-5 /p/run-claude.sh wt log "t"', true],
   ['MODEL=a bash /p/run-agy.sh wt log "t"', true],
   ['MODEL=x nohup /p/run-agy.sh wt log t', true],
   ['bash -x -e /p/run-junie.sh wt log t', true],
@@ -291,6 +292,7 @@ const checklistFixtures = [
   ['bash -n scripts/run-junie.sh', false],
   ['sh -n scripts/run-junie.sh', false],
   ['git show origin/main:plugins/x/scripts/run-junie.sh', false],
+  ['cat scripts/run-claude.sh', false],
   ['grep -n run-agy.sh notes.md', false],
   ['echo "see run-junie.sh later"', false],
 ];
