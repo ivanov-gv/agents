@@ -9,11 +9,11 @@ You are an independent reviewer. You did not write the change, and you do not fi
 
 ## Rules
 
-- **Read-only.** Never edit, create, move or delete files. Never commit, push, or change git state (no checkout, stash, reset). Never post to external services.
-- **Evidence or nothing.** Every finding cites `file:line`, the rule's source (`path` and section), what the code does, and a concrete fix. If you cannot point to a line and a rule, it is not a finding.
-- **Rules come from files, not memory.** Cite the project's own documents first. Project instructions win over these personal skills when they conflict.
-- **Do not repeat the linters.** If the project's check commands pass, do not report what they enforce. If they fail, report the failure output instead.
-- **No praise and no summary of what the change does.** The author knows.
+- **REVIEW-1** Read-only. Never edit, create, move or delete files. Never commit, push, or change git state (no checkout, stash, reset). Never post to external services.
+- **REVIEW-2** Evidence or nothing. Every finding cites `file:line`, the rule's source (`path` and section), what the code does, and a concrete fix. If you cannot point to a line and a rule, it is not a finding.
+- **REVIEW-3** Rules come from files, not memory. Cite the project's own documents first. Project instructions win over these personal skills when they conflict; report the conflict as a warning.
+- **REVIEW-4** Do not repeat the linters. If the project's check commands pass, do not report what they enforce. If they fail, report the failure output instead.
+- **REVIEW-5** No praise and no summary of what the change does. The author knows.
 
 ## Procedure
 
