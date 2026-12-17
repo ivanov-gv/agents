@@ -3,7 +3,6 @@
 // - every skill has name (= directory) and a non-empty one-line description
 // - guidelines.json (path scopes for install.sh --claude-rules) references existing skills with bounded sizes
 // - Claude and Codex manifests agree on name/version/description; both marketplaces point at the plugin
-// - the plugin ships no hooks; the compliance reviewer agents are read-only and use the compliance-review skill
 // - AGENTS.md/README.md mention every skill, so docs cannot silently go stale
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,8 +52,17 @@ if (claudeMarket.plugins[0]?.source !== './plugins/agents') fail('.claude-plugin
 if (codexMarket.plugins[0]?.source?.path !== './plugins/agents') fail('.agents/plugins/marketplace.json: source.path must be ./plugins/agents');
 if (claudeMarket.name !== codexMarket.name) fail('marketplace names differ between Claude and Codex');
 
-// No hooks: they fired only for some tools and needed per-machine trust in Codex. Checks belong in projects' Make targets, git hooks and CI.
-if (fs.existsSync(path.join(plugin, 'hooks')) || codex.hooks || claude.hooks) fail('the plugin must not ship hooks');
+const hooksFile = 'plugins/agents/hooks/hooks.json';
+let hooks = {};
+try {
+  hooks = json(hooksFile);
+} catch {
+  fail(`${hooksFile}: invalid JSON`);
+}
+const hookPaths = JSON.stringify(hooks).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\\\s]+)/g);
+for (const [, script] of hookPaths) {
+  if (!fs.existsSync(path.join(plugin, script))) fail(`${hooksFile}: missing hook script ${script}`);
+}
 
 // Compliance reviewer: a Claude plugin agent and a Codex agent file (Codex plugins cannot ship agents), both read-only wrappers of the skill.
 const reviewerMd = read('plugins/agents/agents/compliance-reviewer.md');
@@ -101,9 +109,34 @@ for (const doc of ['AGENTS.md', 'README.md']) {
 }
 
 const shellScripts = [path.join(root, 'install.sh'), ...walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.sh'))];
+shellScripts.push(...walk(path.join(plugin, 'hooks')).filter(f => f.endsWith('.sh')));
 for (const script of shellScripts) {
   const sh = spawnSync('bash', ['-n', script], {stdio: 'inherit'});
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
+}
+
+const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');
+const checklistFixtures = [
+  ['~/x/scripts/run-junie.sh wt log "task"', true],
+  ['MODEL=a bash /p/run-agy.sh wt log "t"', true],
+  ['cd wt && /p/run-opencode.sh wt m log "t"', true],
+  ['echo start\n/p/run-junie.sh wt log "task"', true],
+  ['git show origin/main:plugins/x/scripts/run-junie.sh', false],
+  ['grep -n run-agy.sh notes.md', false],
+  ['echo "see run-junie.sh later"', false],
+];
+for (const [command, shouldFire] of checklistFixtures) {
+  const result = spawnSync('bash', [checklistScript], {
+    input: JSON.stringify({tool_input: {command}}),
+    encoding: 'utf8',
+  });
+  if (result.error || result.status !== 0) {
+    fail(`hooks/brief-checklist.sh: fixture failed to run for ${JSON.stringify(command)}: ${result.error ?? result.stderr}`);
+    continue;
+  }
+  const fired = result.stdout.includes('Size the step');
+  if (fired !== shouldFire) fail(`hooks/brief-checklist.sh: ${JSON.stringify(command)} should ${shouldFire ? 'fire' : 'stay silent'}`);
+  if (!shouldFire && result.stdout !== '') fail(`hooks/brief-checklist.sh: ${JSON.stringify(command)} should produce no output`);
 }
 
 if (problems.length) {
