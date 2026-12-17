@@ -1,5 +1,5 @@
 ---
-summary: Measured comparison of developer subagents (opencode models, Junie) and the incidents behind the lead's review rules.
+summary: Measured comparison of developer subagents (opencode models, Junie, Antigravity) and the incidents behind the lead's review rules.
 rules: ../../skills/developer-subagents/SKILL.md
 updated: 2026-12-17
 ---
@@ -40,6 +40,11 @@ rules.
 Bugs and Features, each approvable after one or two review rounds. Junie's first drafts needed three to six rounds and
 twice ended with no change. A fresh compliance reviewer found real gaps on almost every Feature; the lead's own runs of
 the full browser suite caught regressions the developers' focused runs missed in five of seven UI Features.
+
+**December 2026.** opencode's free models became capped, and the owner made Junie (`junie-lite`) and Antigravity
+(Gemini 4 Carbon) the first choice, opencode the fallback. On a Go backend Epic, Junie did most steps with briefs under
+4 KB, usually approved after one round; Carbon at medium effort did the steps that needed design, at about a third of
+its five-hour quota per step.
 
 ## Incidents behind the rules
 

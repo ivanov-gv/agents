@@ -1,6 +1,6 @@
 ---
 name: developer-subagents
-description: Lead a developer subagent (opencode, Junie) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
+description: Lead a developer subagent (Junie, Antigravity, opencode) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
 ---
 
 # Developer subagents
@@ -35,6 +35,9 @@ Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own l
   - opencode is often not on PATH (`~/.opencode/bin/opencode`). A review round continues the same session: find it
     with `opencode session list` in the worktree, then
     `opencode run --auto --session <id> --model <model> "<review notes>"`.
+- Antigravity: no runner ships in this plugin yet (planned with the lead skill, ivanov-gv/agents#20). Until then,
+  prepend [developer-rules.md](developer-rules.md) to the task yourself, run `agy --print` from the worktree, and
+  continue a review round with `--conversation <id>`.
 - Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. For a review round use
   `scripts/run-junie.sh --resume <worktree> <log-name> "<review notes>"`; say "one new commit on top; do not amend".
   Resume selects the newest indexed session for that worktree and fails if none exists; it requires `jq`.

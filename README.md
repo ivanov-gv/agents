@@ -20,7 +20,7 @@ Update after a release: `/plugin marketplace update ivanov-gv` in Claude Code, o
 Developer harnesses keep their own copies, and an old copy silently lacks newer rules. After each release, update every one you use and compare its `version` with this repository's:
 
 - Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
-- Antigravity: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
+- Antigravity, in a clone of this repository after `git fetch`: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
 
 ## How it works
 
