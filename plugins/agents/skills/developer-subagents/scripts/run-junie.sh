@@ -14,7 +14,8 @@ fi
 worktree=$1; name=$2; task=$3
 script_dir=$(dirname "$0")
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
-mkdir -p "$log_dir"
+mkdir -p "$log_dir" || exit 1
+log_dir=$(cd "$log_dir" && pwd) || exit 1
 log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
 # Split SKILLS into names without allowing pathname expansion.
@@ -22,6 +23,7 @@ set -f
 if ! node "$script_dir/select-rules.mjs" ${SKILLS:-} > "$rules_file"; then
   exit 1
 fi
+set +f
 cd "$worktree" || exit 1
 if [ "$resume" = true ]; then
   index="$HOME/.junie/sessions/index.jsonl"

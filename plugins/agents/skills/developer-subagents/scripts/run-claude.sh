@@ -26,6 +26,7 @@ if [ "$resume" = true ] && [ "$have_jq" = false ]; then
   exit 1
 fi
 mkdir -p "$log_dir" || exit 1
+log_dir=$(cd "$log_dir" && pwd) || exit 1
 log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
 # Split SKILLS into names without allowing pathname expansion.
@@ -33,6 +34,7 @@ set -f
 if ! node "$script_dir/select-rules.mjs" ${SKILLS:-} > "$rules_file"; then
   exit 1
 fi
+set +f
 # The install.sh fallback copies skills without the manifest, so the version is optional.
 plugin_version=unknown
 if [ "$have_jq" = true ] && [ -f "$plugin_manifest" ]; then

@@ -6,6 +6,7 @@
 // - Claude and Codex manifests agree on name/version/description; both marketplaces point at the plugin
 // - AGENTS.md/README.md mention every skill, so docs cannot silently go stale
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -243,8 +244,11 @@ const selectRulesFixtures = [
     check: result => {
       const generalPosition = result.stdout.indexOf('# Rules from code-general');
       const errorsPosition = result.stdout.indexOf('# Rules from code-golang-errors');
+      const generalRules = result.stdout.split('# Rules from code-general\n')[1]?.split('\n# Rules from ')[0] ?? '';
       if (!result.stdout.startsWith(developerRules.split('\n')[0])) return 'output must start with developer-rules.md';
       if (!result.stdout.includes('**GEN-1**') || !result.stdout.includes('**GO-ERR-1**')) return 'output must include each skill\'s rules';
+      if (!generalRules.includes('**GEN-15**')) return 'output must include the final code-general rule';
+      if (generalRules.includes('### GEN-1, GEN-2: names carry the meaning')) return 'output must omit text after code-general Rules';
       if (result.stdout.includes('## Rules')) return 'output must omit Rules headings';
       if (generalPosition < 0 || errorsPosition < 0 || generalPosition > errorsPosition) return 'output must preserve skill order';
       return '';
@@ -283,6 +287,143 @@ for (const fixture of selectRulesFixtures) {
   }
   const problem = fixture.check(result);
   if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
+}
+
+const runnerFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-runner-fixtures-'));
+try {
+  const worktree = path.join(runnerFixtureDirectory, 'worktree');
+  const outsideGit = path.join(runnerFixtureDirectory, 'outside-git');
+  const binDirectory = path.join(runnerFixtureDirectory, 'bin');
+  fs.mkdirSync(worktree);
+  fs.mkdirSync(outsideGit);
+  fs.mkdirSync(binDirectory);
+  const gitInit = spawnSync('git', ['init', '--quiet', worktree], {encoding: 'utf8'});
+  if (gitInit.error || gitInit.status !== 0) {
+    fail(`runner fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
+  } else {
+    const stub = `#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+
+const executable = path.basename(process.argv[1]);
+const args = process.argv.slice(2);
+if (executable === 'agy' && args[0] === 'usage') {
+  process.stdout.write('Gemini usage: fixture\\n');
+  process.exit(0);
+}
+
+let rules = '';
+let geminiExists = false;
+let gitStatus = '';
+let gitStatusExit;
+const rulesOption = executable === 'junie' ? '--ide-guidelines' : '--append-system-prompt-file';
+if (executable === 'junie' || executable === 'claude') {
+  const rulesIndex = args.indexOf(rulesOption);
+  if (rulesIndex >= 0 && args[rulesIndex + 1]) rules = fs.readFileSync(args[rulesIndex + 1], 'utf8');
+} else if (executable === 'opencode') {
+  rules = args[args.length - 1] ?? '';
+} else if (executable === 'agy') {
+  const geminiFile = path.join(process.cwd(), 'GEMINI.md');
+  geminiExists = fs.existsSync(geminiFile);
+  if (geminiExists) rules = fs.readFileSync(geminiFile, 'utf8');
+  const git = spawnSync('git', ['status', '--short'], {encoding: 'utf8'});
+  gitStatus = git.stdout;
+  gitStatusExit = git.status;
+}
+
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, rules, geminiExists, gitStatus, gitStatusExit}));
+process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
+`;
+    for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
+      const stubPath = path.join(binDirectory, executable);
+      fs.writeFileSync(stubPath, stub);
+      fs.chmodSync(stubPath, 0o755);
+    }
+
+    const runnerFixtures = [
+      {name: 'junie', script: 'run-junie.sh'},
+      {name: 'claude', script: 'run-claude.sh'},
+      {name: 'opencode', script: 'run-opencode.sh'},
+      {name: 'agy', script: 'run-agy.sh'},
+    ];
+    function runRunner(runner, runName, requestedSkills, requestedWorktree = worktree, stubExitStatus = 0) {
+      const capturePath = path.join(runnerFixtureDirectory, `${runName}.json`);
+      const runnerPath = path.join(plugin, 'skills/developer-subagents/scripts', runner.script);
+      const args = runner.name === 'opencode'
+        ? [requestedWorktree, 'fixture-model', runName, 'fixture task']
+        : [requestedWorktree, runName, 'fixture task'];
+      const result = spawnSync(runnerPath, args, {
+        cwd: runnerFixtureDirectory,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          AGENTS_LOG_DIR: 'logs',
+          OPENCODE: path.join(binDirectory, 'opencode'),
+          PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+          RUNNER_CAPTURE: capturePath,
+          SKILLS: requestedSkills,
+          STUB_EXIT_STATUS: String(stubExitStatus),
+        },
+      });
+      let capture;
+      if (fs.existsSync(capturePath)) capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
+      return {result, capture, capturePath, runName};
+    }
+
+    const firstDeveloperRule = developerRules.split('\n')[0];
+    for (const runner of runnerFixtures) {
+      const runName = `selected-${runner.name}`;
+      const run = runRunner(runner, runName, 'code-general');
+      if (run.result.error || run.result.status !== 0) {
+        fail(`runner fixture "${runner.name}" selected rules exited ${run.result.status}: ${run.result.error ?? run.result.stderr.trim()}`);
+      }
+      if (!run.capture) {
+        fail(`runner fixture "${runner.name}" did not invoke its stub`);
+      } else {
+        if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
+          fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
+        }
+        if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
+          fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
+        }
+      }
+      const logPath = path.join(runnerFixtureDirectory, 'logs', `${runName}.log`);
+      if (!fs.existsSync(logPath)) fail(`runner fixture "${runner.name}" did not write its log under relative AGENTS_LOG_DIR`);
+
+      const unknownRun = runRunner(runner, `unknown-${runner.name}`, 'no-such-skill');
+      if (unknownRun.result.error || unknownRun.result.status !== 1 || unknownRun.capture) {
+        fail(`runner fixture "${runner.name}" must reject unknown skills before invoking its stub`);
+      }
+    }
+
+    const opencodeFailureStatus = 7;
+    const failedOpencodeRun = runRunner(runnerFixtures[2], 'opencode-failure-status', 'code-general', worktree, opencodeFailureStatus);
+    if (failedOpencodeRun.result.status !== opencodeFailureStatus) {
+      fail(`runner fixture "opencode" must return its CLI exit status ${opencodeFailureStatus}`);
+    }
+
+    const geminiFile = path.join(worktree, 'GEMINI.md');
+    if (fs.existsSync(geminiFile)) fail('runner fixture "agy" left GEMINI.md behind');
+    const excludePathResult = spawnSync('git', ['-C', worktree, 'rev-parse', '--git-path', 'info/exclude'], {encoding: 'utf8'});
+    const excludePath = path.resolve(worktree, excludePathResult.stdout.trim());
+    const excludesGemini = excludePathResult.status === 0 && fs.readFileSync(excludePath, 'utf8').split(/\r?\n/).includes('/GEMINI.md');
+    if (!excludesGemini) fail('runner fixture "agy" must add /GEMINI.md to git info/exclude');
+
+    fs.writeFileSync(geminiFile, 'pre-existing rules\n');
+    const existingGeminiRun = runRunner(runnerFixtures[3], 'existing-gemini', 'code-general');
+    if (existingGeminiRun.result.status !== 1 || existingGeminiRun.capture) {
+      fail('runner fixture "agy" must refuse an existing GEMINI.md before invoking its stub');
+    }
+    fs.unlinkSync(geminiFile);
+
+    const outsideGitRun = runRunner(runnerFixtures[3], 'outside-git', 'code-general', outsideGit);
+    if (outsideGitRun.result.status !== 1 || !outsideGitRun.result.stderr.includes(`run-agy.sh needs a git worktree: ${outsideGit}`) || outsideGitRun.capture) {
+      fail('runner fixture "agy" must reject a directory outside a git worktree with its path');
+    }
+  }
+} finally {
+  fs.rmSync(runnerFixtureDirectory, {recursive: true, force: true});
 }
 
 const docsIndex = fs.readFileSync(path.join(docsDir, 'README.md'), 'utf8');

@@ -27,7 +27,10 @@ fi
 set +f
 
 cd "$worktree" || exit 1
-worktree_root=$(git rev-parse --show-toplevel) || exit 1
+if ! worktree_root=$(git rev-parse --show-toplevel 2>/dev/null); then
+  echo "run-agy.sh needs a git worktree: $worktree" >&2
+  exit 1
+fi
 gemini_file="$worktree_root/GEMINI.md"
 if [ -e "$gemini_file" ] || [ -L "$gemini_file" ] || git -C "$worktree_root" ls-files --error-unmatch -- GEMINI.md >/dev/null 2>&1; then
   echo "Refusing to overwrite GEMINI.md: already exists or is tracked by git in $worktree_root" >&2
