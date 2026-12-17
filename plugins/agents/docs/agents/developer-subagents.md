@@ -1,7 +1,7 @@
 ---
-summary: Measured comparison of developer subagents (opencode models, Junie) and the incidents behind the lead's review rules.
+summary: Measured comparison of developer subagents (opencode models, Junie, Antigravity) and the incidents behind the lead's review rules.
 rules: ../../skills/developer-subagents/SKILL.md
-updated: 2026-12-06
+updated: 2026-12-17
 ---
 
 # Developer subagents: background
@@ -34,13 +34,6 @@ rules.
 | Junie `junie-lite` | 2 | 448 s | silently dropped a change from the target branch |
 | opencode `big-pickle` | 2 | 674 s | stale contract rows in an architecture doc |
 
-`glm-5.3-flash-free` was withdrawn a few days later: free models change, so check `opencode models` before choosing.
-
-**Later real work.** big-pickle did most of three Epics (UI Features, a data pipeline, CI/CD rework): dozens of Tasks,
-Bugs and Features, each approvable after one or two review rounds. Junie's first drafts needed three to six rounds and
-twice ended with no change. A fresh compliance reviewer found real gaps on almost every Feature; the lead's own runs of
-the full browser suite caught regressions the developers' focused runs missed in five of seven UI Features.
-
 ## Incidents behind the rules
 
 - **Line budgets:** under a 100-line AGENTS.md limit, a developer shortened rules it did not own (ownership lines,
@@ -70,5 +63,9 @@ the full browser suite caught regressions the developers' focused runs missed in
   box, red list or commit per step. A Codex run stopped three times with partial work, then hit its quota. Junie ran
   2.5 hours with no commit, including two full browser suites, and the first commit was blocked by a lint hook. The
   limits were in the lead's own notes, and the summary after compaction kept only the commands. A per-machine Claude
-  Code `PreToolUse` hook on Bash that prints the brief checklist when a runner starts (`run-junie.sh`,
-  `run-opencode.sh`, `codex exec`) puts the limits back in context. It stays outside this plugin (no hooks here).
+  Code `PreToolUse` hook on Bash that prints the brief checklist when a runner starts puts the limits back in
+  context. The plugin ships it as the `brief-checklist` hook.
+- **Hidden skills:** Junie reported the Go skills "unavailable" in four runs and wrote Go without them. Its capability
+  filter, a model call at task start, reads only the task text and hides the skills it judges irrelevant; with the
+  one-line task "Read .build/brief.md first" it kept 5 of 120 capabilities. Its copy of this plugin was also three
+  releases old. Naming the skills in the task line, and syncing every harness's copy on each release, address both.

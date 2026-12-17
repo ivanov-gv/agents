@@ -62,8 +62,8 @@ Rules:
 
 - Do not put general, cross-project conventions in project instructions. Personal conventions come from this plugin;
   project language rules live in `docs/engineering/<lang>.md`. Claude gets them through `.claude/rules` with `paths`;
-  Codex through links from the root AGENTS.md. Do not add agent hooks; check compliance with a reviewer agent and
-  enforce with linters, git hooks and CI.
+  Codex through links from the root AGENTS.md. Check compliance with a reviewer agent and enforce with linters, git
+  hooks and CI; an agent hook is an extra layer, never the only check.
 - Never copy a rule into nested AGENTS.md files. A session started in a subdirectory still loads the root file, so a
   rule for the whole repository goes there as one summary line and a link. State it once. A nested AGENTS.md holds only
   what is different about that directory; add one only when something is. No import or "see the root" line is needed.

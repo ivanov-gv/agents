@@ -17,6 +17,11 @@ git clone https://github.com/ivanov-gv/agents.git && ./agents/install.sh --codex
 
 Update after a release: `/plugin marketplace update ivanov-gv` in Claude Code, or `codex plugin marketplace upgrade` in Codex (and re-run `install.sh --codex-agents` if the reviewer changed).
 
+Developer harnesses keep their own copies, and an old copy silently lacks newer rules. After each release, update every one you use and compare its `version` with this repository's:
+
+- Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
+- Antigravity, in a clone of this repository after `git fetch`: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
+
 ## How it works
 
 The content is split three ways, following the knowledge / rules / procedures model:
@@ -30,9 +35,9 @@ The content is split three ways, following the knowledge / rules / procedures mo
 | **Must-follow guidelines.** These should hold whenever you touch matching files. | The model loads them by description. Their path scopes in [guidelines.json](plugins/agents/guidelines.json) tell the compliance reviewer which apply to a change, and `install.sh --claude-rules` can turn them into a project's `.claude/rules`. | `code-general`, `code-general-testing`, `code-golang-conventions`, `code-golang-testing`, `code-golang-lint`, `code-golang-docker`, `cicd-github`, `cicd-general`, `code-general-documentation` |
 | **Procedures and reference.** Use these on demand. | Skill registry only | `code-general-optimisation`, `code-golang-optimisation`, `contribute-cli`, `compliance-review`, `developer-subagents` |
 
-### No hooks
+### Hooks
 
-Earlier versions injected the must-follow skills with hooks. That was dropped: hooks fired only for some tools (an agent editing files through the shell bypassed them), Codex ran them only after you trusted them on each machine, and a loaded rule still does not prove it was followed.
+The plugin ships Claude Code hooks where they help the lead. `brief-checklist` puts the brief rules and step limits of `developer-subagents` in front of the lead when it starts a developer run, so they survive a context compaction. A hook is one layer, never the only gate: it misses edits an agent makes through a script, and a loaded rule does not prove it was followed. Reviewers, each project's git hooks and CI remain the checks.
 
 ### Compliance review
 
@@ -71,6 +76,7 @@ plugins/agents/
   .claude-plugin/plugin.json        Claude manifest (version bump = release)
   .codex-plugin/plugin.json         Codex manifest (same name/version/description)
   guidelines.json                   path scopes of the must-follow skills
+  hooks/hooks.json                  Claude Code hooks (brief-checklist)
   skills/<name>/SKILL.md            rules and procedures
   docs/                             knowledge linked from skills (index: docs/README.md)
   agents/compliance-reviewer.md     Claude reviewer agent

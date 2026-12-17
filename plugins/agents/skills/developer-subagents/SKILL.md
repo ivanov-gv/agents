@@ -1,6 +1,6 @@
 ---
 name: developer-subagents
-description: Lead a developer subagent (opencode, Junie) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
+description: Lead a developer subagent (Junie, Antigravity, opencode) that writes the code while you plan, review and verify. Use when the owner asks you to be the team lead and not write code, or when a coding task is big enough to delegate.
 ---
 
 # Developer subagents
@@ -15,14 +15,15 @@ these rules:
 Score a developer by the time from the first prompt to a result you would approve, including every review round. A
 fast first pass that needs three rounds loses.
 
-1. **opencode with `opencode/big-pickle`: the default.** Fewest rounds, thorough, and its sessions make review rounds
-   cheap.
-2. **Another opencode model as a second opinion** on a risky change. Free models come and go: check `opencode models`
-   first.
-3. **Junie (`junie-lite`): fallback only.** It has silently dropped a required change. After a Junie update, re-check
-   model access with a one-line task before assuming only `junie-lite` is available.
-4. Avoid models that stopped without doing the task (`minimax-m3.1-flash-free`).
-5. Re-measure on real work and keep your own record of the results.
+1. Use the developers and models the owner names. Without that, check which CLIs work (`agy`, `junie`, `opencode`)
+   with a one-line task and measure them on a small real step.
+2. Match the model to the step: small mechanical steps to the smallest fast model (Junie `junie-lite`); steps that need
+   reasoning to a middle model (Antigravity, Gemini 4 Carbon at medium effort). Quota-limited models: read their usage
+   before and after each step and do not start a long step on a nearly spent limit.
+3. opencode is a fallback. Its free models come and go: check `opencode models` first.
+4. A second model as reviewer on a risky change.
+5. Keep a scoreboard of every step (date, step, tool, model and effort, rounds, minutes, quota, verdict) and re-measure
+   on real work.
 
 ## How to run
 
@@ -34,6 +35,9 @@ Never point `AGENTS_LOG_DIR` inside the worktree: a developer can read its own l
   - opencode is often not on PATH (`~/.opencode/bin/opencode`). A review round continues the same session: find it
     with `opencode session list` in the worktree, then
     `opencode run --auto --session <id> --model <model> "<review notes>"`.
+- Antigravity: no runner ships in this plugin yet (planned with the lead skill, ivanov-gv/agents#20). Until then,
+  prepend [developer-rules.md](developer-rules.md) to the task yourself, run `agy --print` from the worktree, and
+  continue a review round with `--conversation <id>`.
 - Junie: `scripts/run-junie.sh <worktree> <log-name> "<task>"`. For a review round use
   `scripts/run-junie.sh --resume <worktree> <log-name> "<review notes>"`; say "one new commit on top; do not amend".
   Resume selects the newest indexed session for that worktree and fails if none exists; it requires `jq`.
@@ -66,6 +70,9 @@ limits.
 - Say "commit, do not push", and the commit message.
 - Point to the project's AGENTS.md and guidelines; the developer follows them too.
 - When a file has a line budget, say which lines the task may change; developers shorten other rules to make room.
+- Name the skills the step needs in the one-line task ("Use the skills code-general, code-golang-conventions and
+  code-golang-testing. Read .build/brief.md first."). Junie's capability filter reads only the task text and hides the
+  skills it judges irrelevant.
 - Put a long brief in a git-ignored file in the worktree (e.g. `.build/brief-<n>.md`) and pass a one-line task telling
   the developer to read it first; long Junie command-line tasks can crash.
 

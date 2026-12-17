@@ -4,7 +4,7 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 
 ## Commands
 
-- `node scripts/check.mjs`: frontmatter, manifests, path scopes, no hooks, reviewer agents, skill and doc links, docs index, docs coverage, shell syntax. Run before every commit.
+- `node scripts/check.mjs`: frontmatter, manifests, path scopes, hooks, reviewer agents, skill and doc links, docs index, docs coverage, shell syntax. Run before every commit.
 - `claude plugin validate .`: Claude marketplace and plugin schema.
 - `./install.sh --target <dir> [--claude-rules]`: fallback installer; try it in a scratch directory. `./install.sh --codex-agents` installs the Codex reviewer into `~/.codex/agents`.
 
@@ -13,7 +13,7 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 - Skill frontmatter has exactly `name` (equal to the directory) and a one-line `description`. Quote the description if it contains `: `. Agents pick skills by description, so say when to use the skill.
 - Keep skill paths stable. Other repositories link to `plugins/agents/skills/<name>/SKILL.md`.
 - Skills hold rules and procedures; knowledge goes in `plugins/agents/docs/`: rationale, diagrams, long examples, reference layouts, and setup-specific facts. A skill links to its docs with `../../docs/<file>`. One concept per doc; frontmatter has `summary`, `rules` (the skill it explains) and `updated`; list every doc in `docs/README.md`. Keep each fact in one place: platform skills add specifics and never restate general rules (for example, `cicd-github` builds on `cicd-general`).
-- No hooks. They fired only for some tools (shell edits bypassed them) and Codex needed per-machine trust. Rules reach agents through skill descriptions and project instructions; compliance is checked by the `compliance-review` skill run in a fresh reviewer agent at the end of a task; enforcement belongs in each project's Make targets, git hooks and CI.
+- Hooks are one layer, never the only gate. A hook misses edits an agent makes through a script, so rules are still checked by reviewers, the project's git hooks and CI. Plugin hooks are declared in `plugins/agents/hooks/hooks.json`; `scripts/check.mjs` runs the brief-checklist hook against commands that must and must not trigger it; a new hook adds its own fixtures there.
 - Must-follow skills get path globs in `guidelines.json`. The reviewer uses them to pick the skills that apply to a change, and `install.sh --claude-rules` turns them into `.claude/rules`. Such a skill is loaded whole: keep it under the limit in guidelines.json (10 KiB) and move explanations and long examples to docs.
 - The reviewer exists twice as thin wrappers of the skill: `plugins/agents/agents/compliance-reviewer.md` (Claude plugin agent, no editing tools) and `plugins/agents/codex/agents/compliance-reviewer.toml` (Codex plugins cannot ship agents; installed with `install.sh --codex-agents`). Change the procedure only in the skill.
 - Keep `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` in sync (name, version, description). Bump the version for every release; both agents cache plugins by version.
