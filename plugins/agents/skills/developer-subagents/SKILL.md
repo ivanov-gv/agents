@@ -117,8 +117,7 @@ limits.
 
 ## Keep runs healthy
 
-- A run whose log has not grown for 30 minutes is stuck: kill it by its PID (never by pattern), then resume the
-  session (opencode or Junie).
-- Check CPU with `ps` for runs that loop on long scripts; time-box exploratory work in the task.
+- Watch every run with `scripts/watch-dev.sh <log>` and bound it with `scripts/hard-stop.sh <worktree> <HH:MM>`; how
+  to stop each CLI is in the [lead method](references/lead-method.md). A stuck run: kill by PID, resume the session.
 - Run heavy or real checks yourself (browser suites, workflow runs, dispatches on CI) when the developer or the
   machine cannot.
