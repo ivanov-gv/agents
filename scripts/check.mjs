@@ -144,6 +144,19 @@ for (const matcher of ['Bash', 'Write|Edit|MultiEdit|NotebookEdit']) {
     entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/developer-guard.mjs"'));
   if (!guardHook) fail(`${hooksFile}: must run developer-guard.mjs for ${matcher}`);
 }
+for (const [matcher, script] of [
+  ['Bash', 'destructive-gate.mjs'],
+  ['Write|Edit|MultiEdit|NotebookEdit', 'config-protection.mjs'],
+]) {
+  const registeredHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
+    entry.hooks?.some(hook => hook.command === `node "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`));
+  if (!registeredHook) fail(`${hooksFile}: must run ${script} for ${matcher}`);
+}
+const sessionStartHooks = hooks.hooks?.SessionStart ?? [];
+if (!sessionStartHooks.some(entry => entry.matcher === 'compact' &&
+    entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-limits.mjs"'))) {
+  fail(`${hooksFile}: must run session-limits.mjs for compact SessionStart`);
+}
 
 // Compliance reviewer: a Claude plugin agent and a Codex agent file (Codex plugins cannot ship agents), both read-only wrappers of the skill.
 const reviewerMd = read('plugins/agents/agents/compliance-reviewer.md');
@@ -1686,6 +1699,147 @@ try {
     try { process.kill(Number(processPid), 'SIGKILL'); } catch {}
   }
   fs.rmSync(developerScriptFixtureDirectory, {recursive: true, force: true});
+}
+
+const hookFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-protection-hook-fixtures-'));
+try {
+  const hookWorktree = path.join(hookFixtureDirectory, 'worktree');
+  const gateTemporaryDirectory = path.join(hookFixtureDirectory, 'tmp');
+  const hookScripts = path.join(plugin, 'hooks');
+  fs.mkdirSync(hookWorktree);
+  fs.mkdirSync(gateTemporaryDirectory);
+  const hookGitInit = spawnSync('git', ['init', '--quiet', hookWorktree], {encoding: 'utf8'});
+  if (hookGitInit.error || hookGitInit.status !== 0) {
+    fail(`hook fixtures could not initialize a scratch git worktree: ${hookGitInit.error ?? hookGitInit.stderr}`);
+  } else {
+    const markerResult = spawnSync('git', ['-C', hookWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const developerRunMarker = markerResult.status === 0 ? markerResult.stdout.trim() : '';
+    if (!developerRunMarker) {
+      fail(`hook fixtures could not locate the developer-run marker: ${markerResult.stderr}`);
+    } else {
+      fs.writeFileSync(developerRunMarker, `${process.pid}\n`);
+      fs.writeFileSync(path.join(hookWorktree, '.eslintrc.json'), '{}\n');
+      fs.writeFileSync(path.join(hookWorktree, '.golangci.yml'), 'linters: {}\n');
+      fs.mkdirSync(path.join(hookWorktree, 'src'));
+      fs.writeFileSync(path.join(hookWorktree, 'src/a.js'), 'export {}\n');
+
+      const runHook = (script, payload) => spawnSync(process.execPath, [path.join(hookScripts, script)], {
+        cwd: hookWorktree,
+        env: {...process.env, TMPDIR: gateTemporaryDirectory},
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+      });
+      const makeWritePayload = (harness, targetPath, toolName = 'Edit') => {
+        if (harness === 'antigravity') {
+          const toolNames = {Write: 'write_to_file', Edit: 'replace_file_content', MultiEdit: 'multi_replace_file_content'};
+          return {
+            cwd: hookWorktree,
+            conversationId: `config-${harness}`,
+            toolCall: {name: toolNames[toolName], args: {TargetFile: targetPath}},
+          };
+        }
+        return {
+          cwd: hookWorktree,
+          session_id: `config-${harness}`,
+          tool_name: toolName,
+          tool_input: {file_path: targetPath},
+        };
+      };
+      const makeCommandPayload = (harness, command, sessionId) => harness === 'antigravity'
+        ? {cwd: os.homedir(), conversationId: sessionId, toolCall: {name: 'run_command', args: {CommandLine: command}}}
+        : {cwd: os.homedir(), session_id: sessionId, tool_name: 'Bash', tool_input: {command}};
+      const assertHookAllowed = (result, label) => {
+        if (result.error || result.status !== 0 || result.stdout !== '' || result.stderr !== '') {
+          fail(`${label} must allow silently: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertHookDenied = (result, harness, label, expectedReason) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        const denied = harness === 'antigravity'
+          ? result.status === 0 && response?.decision === 'deny' && typeof response.reason === 'string' &&
+            (!expectedReason || response.reason === expectedReason) && result.stderr === ''
+          : result.status === 2 && result.stdout === '' && result.stderr.trim() !== '' &&
+            (!expectedReason || result.stderr.trim() === expectedReason);
+        if (result.error || !denied) {
+          fail(`${label} must block natively: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertHookAsked = (result, label) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        if (result.error || result.status !== 0 || result.stderr !== '' || response?.hookSpecificOutput?.permissionDecision !== 'ask') {
+          fail(`${label} must ask for owner approval: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+
+      const harnesses = ['claude', 'junie', 'antigravity'];
+      for (const harness of harnesses) {
+        for (const targetPath of ['.eslintrc.json', '.golangci.yml']) {
+          assertHookDenied(runHook('config-protection.mjs', makeWritePayload(harness, targetPath)), harness, `config-protection ${harness} ${targetPath}`);
+        }
+        assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, 'src/a.js')), `config-protection ${harness} src/a.js`);
+        assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, '.prettierrc')), `config-protection ${harness} new .prettierrc`);
+      }
+      const multiEditPayload = makeWritePayload('claude', 'src/a.js', 'MultiEdit');
+      multiEditPayload.tool_input.edits = [{file_path: '.eslintrc.json'}];
+      assertHookDenied(runHook('config-protection.mjs', multiEditPayload), 'claude', 'config-protection MultiEdit entry target');
+
+      fs.rmSync(developerRunMarker);
+      for (const targetPath of ['.eslintrc.json', '.golangci.yml']) {
+        assertHookAsked(runHook('config-protection.mjs', makeWritePayload('claude', targetPath)), `config-protection Claude ${targetPath}`);
+      }
+      assertHookAllowed(runHook('config-protection.mjs', makeWritePayload('claude', 'src/a.js')), 'config-protection ordinary Claude edit');
+
+      const linkedPluginPath = path.join(gateTemporaryDirectory, 'linked-plugin');
+      fs.symlinkSync(plugin, linkedPluginPath, 'dir');
+      const destructiveCommandFixtures = [
+        ['rm -rf src', true],
+        ['rm -r src', true],
+        ['git reset --hard', true],
+        ['git clean -fd', true],
+        ['git checkout -- .', true],
+        ['git restore .', true],
+        ['git branch -D old', true],
+        ['rm -rf .build/x', false],
+        ['rm -rf /tmp/x', false],
+        [`rm -rf ${linkedPluginPath}/hooks`, true],
+        ['git status', false],
+      ];
+      const destructiveReason = 'Before this runs, state the targets, why they can go, and how to undo it; then run the same command again.';
+      for (const harness of harnesses) {
+        for (const [command, shouldBlock] of destructiveCommandFixtures) {
+          const sessionId = `gate-${process.pid}-${harness}-${command}`;
+          const payload = makeCommandPayload(harness, command, sessionId);
+          const stateDirectoryName = `agents-destructive-gate-${encodeURIComponent(sessionId)}`;
+          const pendingCommandPath = path.join(gateTemporaryDirectory, stateDirectoryName, 'pending-command');
+          const firstRun = runHook('destructive-gate.mjs', payload);
+          if (shouldBlock) {
+            assertHookDenied(firstRun, harness, `destructive-gate ${harness} ${command}`, destructiveReason);
+            if (!fs.existsSync(pendingCommandPath)) fail(`destructive-gate ${harness} ${command} must store pending state under its session ID`);
+            assertHookAllowed(runHook('destructive-gate.mjs', payload), `destructive-gate repeat ${harness} ${command}`);
+            if (fs.existsSync(pendingCommandPath)) fail(`destructive-gate ${harness} ${command} must consume repeated-command state`);
+          } else {
+            assertHookAllowed(firstRun, `destructive-gate ordinary ${harness} ${command}`);
+          }
+        }
+      }
+
+      fs.writeFileSync(developerRunMarker, `${process.pid}\n`);
+      const compactPayload = {cwd: hookWorktree, hook_event_name: 'SessionStart', session_id: `limits-${process.pid}`, source: 'compact'};
+      assertHookAllowed(runHook('session-limits.mjs', compactPayload), 'session-limits compact in developer run');
+      fs.rmSync(developerRunMarker);
+      assertHookAllowed(runHook('session-limits.mjs', {...compactPayload, source: 'startup'}), 'session-limits startup');
+      const compactRun = runHook('session-limits.mjs', compactPayload);
+      if (compactRun.error || compactRun.status !== 0 || compactRun.stderr !== '' ||
+          !compactRun.stdout.startsWith('Context was compacted: these limits still apply.\n## Size the step') ||
+          !compactRun.stdout.includes('## Write the task') || compactRun.stdout.includes('## Review by evidence')) {
+        fail(`session-limits compact fixture must print only the requested sections: ${compactRun.error ?? `exit ${compactRun.status}: ${compactRun.stdout.trim()} ${compactRun.stderr.trim()}`}`);
+      }
+    }
+  }
+} finally {
+  fs.rmSync(hookFixtureDirectory, {recursive: true, force: true});
 }
 
 const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');

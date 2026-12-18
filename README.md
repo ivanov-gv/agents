@@ -37,7 +37,7 @@ The content is split three ways, following the knowledge / rules / procedures mo
 
 ### Hooks
 
-The plugin ships Claude Code hooks where they help the lead. `brief-checklist` puts the brief rules and step limits of `developer-subagents` in front of the lead when it starts a developer run, so they survive a context compaction. A hook is one layer, never the only gate: it misses edits an agent makes through a script, and a loaded rule does not prove it was followed. Reviewers, each project's git hooks and CI remain the checks.
+The plugin ships Claude Code hooks where they help the lead. `brief-checklist` puts the brief rules and step limits of `developer-subagents` in front of the lead when it starts a developer run; `session-limits` restores those limits after compaction. `config-protection` asks before changing an existing linter or formatter config, and `destructive-gate` requires a stated recovery plan before selected destructive commands run. Developer runs block config edits directly. A hook is one layer, never the only gate: it misses edits an agent makes through a script, and a loaded rule does not prove it was followed. Reviewers, each project's git hooks and CI remain the checks.
 
 ### Compliance review
 
