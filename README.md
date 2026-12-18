@@ -27,7 +27,7 @@ Developer harnesses keep their own copies, and an old copy silently lacks newer 
 The content is split three ways, following the knowledge / rules / procedures model:
 
 - **Skills** (`skills/<name>/SKILL.md`) hold rules and procedures: short, prescriptive, with bad/good examples.
-- **References** (`skills/<name>/references/`) hold skill-specific knowledge; `docs/` and its [index](plugins/agents/docs/README.md) keep the human index and shared knowledge. Skills link to references, and agents read a doc only when the task needs it.
+- **References** (`skills/<name>/references/`) hold the knowledge each skill explains; [docs/README.md](plugins/agents/docs/README.md) indexes them all. Skills link to references, and agents read a doc only when the task needs it.
 - **Checks** belong in each project's linters, Make targets, git hooks and CI. Once a check enforces a rule, its prose can go.
 
 | Kind | How it is used | Skills |
@@ -79,7 +79,7 @@ plugins/agents/
   hooks/hooks.json                  Claude Code hooks (brief-checklist)
   skills/<name>/SKILL.md            rules and procedures
   skills/<name>/references/         skill-specific knowledge (index: docs/README.md)
-  docs/                             shared knowledge and human index
+  docs/                             index of every reference
   agents/compliance-reviewer.md     Claude reviewer agent
   codex/agents/*.toml               Codex reviewer agent (installed by install.sh --codex-agents)
 scripts/check.mjs                   validation

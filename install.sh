@@ -48,7 +48,7 @@ for skill_dir in "${PLUGIN_DIR}"/skills/*/; do
   echo "  [skill] ${name} -> ${dest}/SKILL.md"
 done
 
-# Reference files are copied with each skill above; preserve the human docs index separately.
+# Reference files are copied with each skill above; copy the docs index.
 mkdir -p "${TARGET_DIR}/.agents/docs"
 cp -R "${PLUGIN_DIR}/docs/." "${TARGET_DIR}/.agents/docs/"
 echo "  [docs]  -> ${TARGET_DIR}/.agents/docs"

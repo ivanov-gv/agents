@@ -6,7 +6,7 @@ description: "Build a Golang app into a Docker image: static binaries, ldflags, 
 # Go in Docker
 
 Project instructions win where they differ: follow them and report the conflict as a warning. Details (Dockerfile
-stages, the `.env` workflow, `ENVIRONMENT` values): [service runtime](../code-golang-structure/references/service-runtime.md). Health
+stages, the `.env` workflow, `ENVIRONMENT` values): [service runtime](references/service-runtime.md). Health
 checks and graceful shutdown are code rules in `code-golang-structure`.
 
 ## Rules
