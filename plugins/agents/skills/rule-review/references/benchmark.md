@@ -28,21 +28,25 @@ ConnectRPC stream kept in Redis (69 files, about 4,500 added lines). The 14 know
 
 ## Results
 
+One run of each reviewer on one change (cg-map PR #856 before its review fixes, range `a4888892..6aef018d`).
+
 | Reviewer | Known issues found | Other findings |
 | --- | --- | --- |
-| One compliance reviewer, Sonnet, all rule sources | 5: K4, K7, K8, K10 (part), K14 (part) | 2, both plausible |
-| `run-rule-reviews.sh`, Junie Lite, 7 lists | 2: K4, K9 | 64, mostly style noise |
-| Rule reviewers, Sonnet, the same 7 lists | 3: K5, K12, K13 | about 20; 4 outside the change |
+| One compliance reviewer, Sonnet, all rule sources | 5: K4, K7, K8, K10 (part), K14 (part) | 2, both plausible on reading |
+| `run-rule-reviews.sh`, Junie Lite, 7 lists | 2: K4, K9 | 62: 20 about inline expressions and 10 about ignored `Close` errors in tests |
+| Rule reviewers, Sonnet, the same 7 lists | 3: K5, K12, K13 | 15: 4 about code the change did not touch |
 | All three together | 9 | |
 
 ## What it shows
 
-- Narrow lists find different issues, not more: each reviewer found a set the others missed, and together they found
-  9 of 14. Run rule reviewers and the whole-change review together; neither replaces the other.
-- The model decides the noise. Junie Lite flagged every inline expression and every ignored `Close` in a test; read its
-  findings as candidates and verify each one. Sonnet reviewers returned few findings, most of them real.
+One change and one run each, so read these as signs, not rates.
+
+- The reviewers found different issues: each found some the others missed, and together they found 9 of 14. Run rule
+  reviewers and the whole-change review together; neither replaces the other.
+- The model decides the noise: Junie Lite returned 62 other findings, Sonnet 15 on the same lists. Verify every finding
+  before it goes to a developer.
 - A rule in a list is not enough. K2 (GEN-5) and K11 (GO-CONV-6) were in the lists and still missed.
-- No rule reviewer finds a design fault. K1, K2 and K6 need the whole-change question "what happens to stored data on
-  reset, and is each fact stored once?"; that is the whole-change reviewer's checklist, not a rule list.
-- The single reviewer that originally found all 14 knew the owner's earlier review comments; the reviewers here had
-  only the written rules.
+- No rule reviewer found a design fault. K1, K2 and K6 need the whole-change question "what happens to stored data on
+  reset, and is each fact stored once?"; that belongs in the whole-change reviewer's checklist, not in a rule list.
+- The 14 known issues come from an earlier review of the same change that also had the owner's earlier review comments;
+  it is the source of the answer key, not a fourth row to compare.

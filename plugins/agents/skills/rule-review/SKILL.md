@@ -53,8 +53,10 @@ hit), `minor`, or `warning` (a rule conflict, RR-6).
 
 ## For the lead
 
-`scripts/run-rule-reviews.sh <worktree> <base>` selects the skills for the changed files, starts one reviewer per skill
-and one for the project's rules in parallel, and merges their findings. Then run the whole-change review
+`scripts/run-rule-reviews.sh <worktree> <base>` selects the skills for the changed files, starts one Junie reviewer per
+skill and one for the project's rules (`REVIEWER_LIMIT` at once, default 4), and merges their findings into
+`findings.json` in a run folder under `AGENTS_LOG_DIR` (default `~/.agents/logs`). Exit 0: all reviewers wrote
+findings; 1: a reviewer or the setup failed; 2: wrong arguments; 3: a reviewer changed the worktree (RR-1). Then run the whole-change review
 (`compliance-review`): in the [benchmark](references/benchmark.md) rule reviewers and the whole-change reviewer found
 different issues, and only together most of them.
 
