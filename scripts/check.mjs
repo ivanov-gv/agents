@@ -1071,6 +1071,90 @@ for (const script of shellScripts) {
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
 }
 
+const doctorScript = path.join(plugin, 'skills/project-setup/scripts/doctor.sh');
+const doctorFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-doctor-fixtures-'));
+try {
+  const doctorHome = path.join(doctorFixtureDirectory, 'home');
+  const doctorToolsDirectory = path.join(doctorFixtureDirectory, 'tools');
+  const doctorDeveloperDirectory = path.join(doctorFixtureDirectory, 'developer-tools');
+  fs.mkdirSync(doctorHome);
+  fs.mkdirSync(doctorToolsDirectory);
+  fs.mkdirSync(doctorDeveloperDirectory);
+
+  const findExecutable = executableName => {
+    for (const directory of process.env.PATH.split(path.delimiter)) {
+      const executablePath = path.join(directory || '.', executableName);
+      try {
+        fs.accessSync(executablePath, fs.constants.X_OK);
+        return executablePath;
+      } catch {}
+    }
+    return '';
+  };
+  const doctorToolPaths = new Map([
+    ['node', process.execPath],
+    ...['git', 'sort', 'tail'].map(executableName => [executableName, findExecutable(executableName)]),
+  ]);
+  let doctorToolsReady = true;
+  for (const [executableName, executablePath] of doctorToolPaths) {
+    if (!executablePath) {
+      fail(`doctor fixture requires ${executableName}`);
+      doctorToolsReady = false;
+      continue;
+    }
+    fs.symlinkSync(executablePath, path.join(doctorToolsDirectory, executableName));
+  }
+  const claudePluginsDirectory = path.join(doctorHome, '.claude/plugins');
+  const codexCacheDirectory = path.join(doctorHome, '.codex/plugins/cache/ivanov-gv/agents');
+  const junieManifestPath = path.join(doctorHome, '.junie/extensions/github-ivanov-gv-agents/agents/.claude-plugin/plugin.json');
+  fs.mkdirSync(claudePluginsDirectory, {recursive: true});
+  fs.mkdirSync(path.join(codexCacheDirectory, '2.6.0'), {recursive: true});
+  fs.mkdirSync(path.join(codexCacheDirectory, '2.14.0'), {recursive: true});
+  fs.mkdirSync(path.dirname(junieManifestPath), {recursive: true});
+  const claudeInstalledPluginsPath = path.join(claudePluginsDirectory, 'installed_plugins.json');
+  fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
+  fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+  const agyStubPath = path.join(doctorDeveloperDirectory, 'agy');
+  fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
+  fs.chmodSync(agyStubPath, 0o755);
+
+  const runDoctor = (developerToolsPath, args = []) => spawnSync(doctorScript, args, {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: doctorHome,
+      PATH: developerToolsPath ? [developerToolsPath, doctorToolsDirectory].join(path.delimiter) : doctorToolsDirectory,
+    },
+  });
+  if (doctorToolsReady) {
+    const matchingVersionsRun = runDoctor(doctorDeveloperDirectory);
+    const matchingVersionsLine = 'ok versions: claude=2.14.0, codex=2.14.0, junie=2.14.0, antigravity=2.14.0';
+    if (matchingVersionsRun.error || matchingVersionsRun.status !== 0 || !matchingVersionsRun.stdout.split('\n').includes(matchingVersionsLine)) {
+      fail(`doctor matching-versions fixture must pass with the highest Codex version: ${matchingVersionsRun.error ?? `exit ${matchingVersionsRun.status}: ${matchingVersionsRun.stdout.trim()} ${matchingVersionsRun.stderr.trim()}`}`);
+    }
+
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.10.0'}));
+    const mismatchedVersionsRun = runDoctor(doctorDeveloperDirectory);
+    const mismatchLine = mismatchedVersionsRun.stdout.split('\n').find(line => line.startsWith('fail versions:'));
+    if (mismatchedVersionsRun.error || mismatchedVersionsRun.status !== 1 || !mismatchLine?.includes('junie=2.10.0')) {
+      fail(`doctor version-mismatch fixture must name junie=2.10.0: ${mismatchedVersionsRun.error ?? `exit ${mismatchedVersionsRun.status}: ${mismatchedVersionsRun.stdout.trim()} ${mismatchedVersionsRun.stderr.trim()}`}`);
+    }
+
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+    const expectedVersionRun = runDoctor(doctorDeveloperDirectory, ['--expect', '2.15.0']);
+    if (expectedVersionRun.error || expectedVersionRun.status !== 1 || !expectedVersionRun.stdout.includes('fail versions:') || !expectedVersionRun.stdout.includes('expected 2.15.0')) {
+      fail(`doctor --expect fixture must reject 2.14.0: ${expectedVersionRun.error ?? `exit ${expectedVersionRun.status}: ${expectedVersionRun.stdout.trim()} ${expectedVersionRun.stderr.trim()}`}`);
+    }
+
+    const missingDeveloperCliRun = runDoctor('');
+    if (missingDeveloperCliRun.error || missingDeveloperCliRun.status !== 1 || !missingDeveloperCliRun.stdout.includes('fail developer CLIs: none found')) {
+      fail(`doctor missing-developer-CLI fixture must fail: ${missingDeveloperCliRun.error ?? `exit ${missingDeveloperCliRun.status}: ${missingDeveloperCliRun.stdout.trim()} ${missingDeveloperCliRun.stderr.trim()}`}`);
+    }
+  }
+} finally {
+  fs.rmSync(doctorFixtureDirectory, {recursive: true, force: true});
+}
+
 const watchDevScript = path.join(developerScriptDirectory, 'watch-dev.sh');
 const hardStopScript = path.join(developerScriptDirectory, 'hard-stop.sh');
 const developerScriptFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-developer-scripts-fixtures-'));
