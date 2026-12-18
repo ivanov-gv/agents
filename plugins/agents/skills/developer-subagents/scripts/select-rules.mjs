@@ -70,10 +70,37 @@ function guidelineAppliesToRequestedPaths(guideline, requestedPaths, projectRoot
   });
 }
 
+function isWithinDirectory(directory, target) {
+  const relativePath = path.relative(directory, target);
+  return relativePath === '' || (relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath));
+}
+
 function readProjectGuidelines(manifestPath, projectRoot) {
+  let manifestStat;
+  try {
+    manifestStat = fs.lstatSync(manifestPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw new Error(`Invalid project guideline manifest ${manifestPath}: cannot inspect manifest: ${error.message}`);
+  }
+
+  let realProjectRoot;
+  let realManifestPath;
+  try {
+    realProjectRoot = fs.realpathSync(projectRoot);
+    realManifestPath = fs.realpathSync(manifestPath);
+  } catch (error) {
+    throw new Error(`Invalid project guideline manifest ${manifestPath}: cannot resolve manifest: ${error.message}`);
+  }
+  const manifestIsSymlink = manifestStat.isSymbolicLink();
+  if (!isWithinDirectory(realProjectRoot, realManifestPath)) {
+    const manifestType = manifestIsSymlink ? 'manifest symlink' : 'manifest';
+    throw new Error(`Invalid project guideline manifest ${manifestPath}: ${manifestType} resolves outside the project`);
+  }
+
   let manifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest = JSON.parse(fs.readFileSync(realManifestPath, 'utf8'));
   } catch (error) {
     throw new Error(`Invalid project guideline manifest ${manifestPath}: ${error.message}`);
   }
@@ -90,9 +117,28 @@ function readProjectGuidelines(manifestPath, projectRoot) {
       throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} must have a source, paths, and optional requires array`);
     }
 
-    const sourcePath = path.resolve(projectRoot, guideline.source);
-    if (!fs.existsSync(sourcePath)) {
-      throw new Error(`Invalid project guideline manifest ${manifestPath}: source does not exist: ${guideline.source}`);
+    const source = guideline.source;
+    if (path.isAbsolute(source) || /[\s\p{Cc}]/u.test(source)) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} source must be relative and contain no whitespace or control characters`);
+    }
+
+    let realSourcePath;
+    try {
+      realSourcePath = fs.realpathSync(path.resolve(projectRoot, source));
+    } catch (error) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} source cannot be resolved: ${error.message}`);
+    }
+    if (!isWithinDirectory(realProjectRoot, realSourcePath)) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} source resolves outside the project`);
+    }
+    let sourceIsFile;
+    try {
+      sourceIsFile = fs.statSync(realSourcePath).isFile();
+    } catch (error) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} source cannot be inspected: ${error.message}`);
+    }
+    if (!sourceIsFile) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} source is not a regular file`);
     }
   }
   return manifest.guidelines;
@@ -142,14 +188,14 @@ if (pathSelectionArguments) {
   }
 
   const projectGuidelinesPath = path.join(projectRoot, '.agents/guidelines.json');
-  if (fs.existsSync(projectGuidelinesPath)) {
-    let projectGuidelines;
-    try {
-      projectGuidelines = readProjectGuidelines(projectGuidelinesPath, projectRoot);
-    } catch (error) {
-      process.stderr.write(`${error.message}\n`);
-      process.exit(2);
-    }
+  let projectGuidelines;
+  try {
+    projectGuidelines = readProjectGuidelines(projectGuidelinesPath, projectRoot);
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
+  if (projectGuidelines !== undefined) {
     const matchingProjectGuidelines = projectGuidelines.filter(guideline =>
       guidelineAppliesToRequestedPaths(guideline, requestedPaths, projectRoot));
     selectedProjectGuidelineSources = [...new Set(matchingProjectGuidelines.map(guideline => guideline.source))];
