@@ -47,20 +47,23 @@ function globToRegExp(glob) {
 }
 
 const commandArguments = process.argv.slice(2);
-const separatorIndex = commandArguments.indexOf('--');
-const pathArguments = commandArguments[0] === '--paths';
-const misplacedPathsFlag = commandArguments.slice(1).includes('--paths');
+const rulesOnly = commandArguments[0] === '--rules-only';
+const argumentOffset = rulesOnly ? 1 : 0;
+const selectorArguments = commandArguments.slice(argumentOffset);
+const separatorIndex = selectorArguments.indexOf('--');
+const pathArguments = selectorArguments[0] === '--paths';
+const misplacedPathsFlag = selectorArguments.slice(1).includes('--paths');
 const skillsBeforeSeparatorWithoutPaths = !pathArguments && separatorIndex > 0;
 if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths) {
-  process.stderr.write('usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n');
+  process.stderr.write('usage: select-rules.mjs [--rules-only] [--paths <path>... --] [<skill>...]\n');
   process.exit(2);
 }
 const requestedPaths = pathArguments
-  ? commandArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex).map(requestedPath => requestedPath.replace(/^\.\//, ''))
+  ? selectorArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex).map(requestedPath => requestedPath.replace(/^\.\//, ''))
   : [];
 const requestedSkills = pathArguments
-  ? (separatorIndex < 0 ? [] : commandArguments.slice(separatorIndex + 1))
-  : (separatorIndex < 0 ? commandArguments : commandArguments.slice(separatorIndex + 1));
+  ? (separatorIndex < 0 ? [] : selectorArguments.slice(separatorIndex + 1))
+  : (separatorIndex < 0 ? selectorArguments : selectorArguments.slice(separatorIndex + 1));
 const pathSelectedSkills = [];
 if (requestedPaths.length) {
   const projectRoot = process.cwd();
@@ -84,7 +87,10 @@ if (unknownSkills.length) {
   const developerRulesPath = path.resolve(scriptDirectory, '..', 'developer-rules.md');
   const developerRules = fs.readFileSync(developerRulesPath, 'utf8');
   process.stderr.write(`select-rules: ${selectedSkills.join(' ')}\n`);
-  if (!selectedSkills.length) {
+  if (rulesOnly) {
+    const output = selectedSkills.map(readSkillRules).join('\n\n');
+    if (output) process.stdout.write(`${output}\n`);
+  } else if (!selectedSkills.length) {
     process.stdout.write(developerRules);
   } else {
     const output = [developerRules.trimEnd()];
