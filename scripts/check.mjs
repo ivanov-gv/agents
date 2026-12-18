@@ -18,6 +18,12 @@ const json = f => JSON.parse(read(f));
 const config = json('plugins/agents/guidelines.json');
 const problems = [];
 const fail = msg => problems.push(msg);
+const makeJuniePatchPayload = (projectPath, patch) => ({
+  cwd: os.homedir(),
+  project_path: projectPath,
+  tool_name: 'apply_patch',
+  tool_input: {patch},
+});
 
 function collectRuleIds(skillTexts) {
   const ruleProblems = [];
@@ -139,14 +145,15 @@ const preToolUseHooks = hooks.hooks?.PreToolUse ?? [];
 if (!preToolUseHooks.some(entry => entry.hooks?.some(hook => hook.command?.includes('/hooks/brief-checklist.sh')))) {
   fail(`${hooksFile}: must keep the brief-checklist hook`);
 }
-for (const matcher of ['Bash', 'Write|Edit|MultiEdit|NotebookEdit']) {
+const writeMatcher = 'Write|Edit|MultiEdit|NotebookEdit|apply_patch';
+for (const matcher of ['Bash', writeMatcher]) {
   const guardHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
     entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/developer-guard.mjs"'));
   if (!guardHook) fail(`${hooksFile}: must run developer-guard.mjs for ${matcher}`);
 }
 for (const [matcher, script] of [
   ['Bash', 'destructive-gate.mjs'],
-  ['Write|Edit|MultiEdit|NotebookEdit', 'config-protection.mjs'],
+  [writeMatcher, 'config-protection.mjs'],
 ]) {
   const registeredHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
     entry.hooks?.some(hook => hook.command === `node "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`));
@@ -1422,6 +1429,7 @@ try {
 const watchDevScript = path.join(developerScriptDirectory, 'watch-dev.sh');
 const hardStopScript = path.join(developerScriptDirectory, 'hard-stop.sh');
 const developerScriptFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-developer-scripts-fixtures-'));
+const projectPathGuardWorktree = fs.mkdtempSync(path.join(root, '.agents-hook-guard-'));
 let fakeDeveloper;
 let fakeChildPid;
 let unrelatedSleep;
@@ -1545,6 +1553,49 @@ try {
       };
 
       fs.writeFileSync(guardMarkerPath, `${process.pid}\n`);
+      const projectPathGitInit = spawnSync('git', ['init', '--quiet', projectPathGuardWorktree], {encoding: 'utf8'});
+      if (projectPathGitInit.error || projectPathGitInit.status !== 0) {
+        fail(`project_path guard fixture could not initialize a scratch git worktree: ${projectPathGitInit.error ?? projectPathGitInit.stderr}`);
+      } else {
+        const projectPathMarkerResult = spawnSync('git', ['-C', projectPathGuardWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+        const projectPathMarker = projectPathMarkerResult.status === 0 ? projectPathMarkerResult.stdout.trim() : '';
+        if (!projectPathMarker) {
+          fail(`project_path guard fixture could not locate its marker: ${projectPathMarkerResult.stderr}`);
+        } else {
+          fs.writeFileSync(projectPathMarker, `${process.pid}\n`);
+          const junieCommandPayload = {
+            cwd: developerScriptFixtureDirectory,
+            project_path: projectPathGuardWorktree,
+            workspacePaths: [developerScriptFixtureDirectory],
+            tool_name: 'Bash',
+            tool_input: {command: 'pkill --version'},
+          };
+          assertBlocked(runGuard(junieCommandPayload), 'junie', 'Bash pkill --version');
+
+          const junieCwdPayload = {
+            cwd: developerScriptFixtureDirectory,
+            workspacePaths: [guardWorktree],
+            tool_name: 'Bash',
+            tool_input: {command: 'pkill --version'},
+          };
+          assertAllowed(runGuard(junieCwdPayload), 'Junie cwd before workspacePaths');
+
+          for (const [operation, targetPath] of [
+            ['Add File', '../outside.txt'],
+            ['Update File', '../outside.txt'],
+            ['Delete File', '../outside.txt'],
+            ['Move to', '../outside.txt'],
+          ]) {
+            const patch = `*** Begin Patch\n*** ${operation}: ${targetPath}\n*** End Patch`;
+            const patchPayload = makeJuniePatchPayload(projectPathGuardWorktree, patch);
+            assertBlocked(runGuard(patchPayload), 'junie', `apply_patch ${operation} ${targetPath}`);
+          }
+
+          const allowedPatch = makeJuniePatchPayload(projectPathGuardWorktree,
+            '*** Begin Patch\n*** Update File: src/a.js\n@@\n-x\n+y\n*** End Patch');
+          assertAllowed(runGuard(allowedPatch), 'Junie apply_patch updating src/a.js');
+        }
+      }
       for (const harness of harnesses) {
         for (const command of forbiddenCommands) {
           assertBlocked(runGuard(commandPayload(harness, command)), harness, command);
@@ -1699,6 +1750,7 @@ try {
     try { process.kill(Number(processPid), 'SIGKILL'); } catch {}
   }
   fs.rmSync(developerScriptFixtureDirectory, {recursive: true, force: true});
+  fs.rmSync(projectPathGuardWorktree, {recursive: true, force: true});
 }
 
 const hookFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-protection-hook-fixtures-'));
@@ -1784,6 +1836,13 @@ try {
       const multiEditPayload = makeWritePayload('claude', 'src/a.js', 'MultiEdit');
       multiEditPayload.tool_input.edits = [{file_path: '.eslintrc.json'}];
       assertHookDenied(runHook('config-protection.mjs', multiEditPayload), 'claude', 'config-protection MultiEdit entry target');
+
+      const protectedJuniePatch = makeJuniePatchPayload(hookWorktree,
+        '*** Begin Patch\n*** Update File: .eslintrc.json\n@@\n-{}\n+{"rules":{}}\n*** End Patch');
+      assertHookDenied(runHook('config-protection.mjs', protectedJuniePatch), 'junie', 'config-protection apply_patch .eslintrc.json');
+      const allowedJuniePatch = makeJuniePatchPayload(hookWorktree,
+        '*** Begin Patch\n*** Update File: src/a.js\n@@\n-export {}\n+export const changed = true\n*** End Patch');
+      assertHookAllowed(runHook('config-protection.mjs', allowedJuniePatch), 'config-protection apply_patch src/a.js');
 
       fs.rmSync(developerRunMarker);
       for (const targetPath of ['.eslintrc.json', '.golangci.yml']) {

@@ -15,16 +15,24 @@ export function readHookInput() {
   const antigravityPayload = isPayloadObject && Object.hasOwn(payload, 'toolCall');
   const toolCall = antigravityPayload && payload.toolCall && typeof payload.toolCall === 'object' ? payload.toolCall : {};
   const toolInput = isPayloadObject && payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input : {};
+  const applyPatchPayload = !antigravityPayload && payload?.tool_name === 'apply_patch';
+  const reportedToolName = antigravityPayload ? toolCall.name : payload?.tool_name;
+  const toolName = applyPatchPayload ? 'Edit' : reportedToolName;
+  const patchPathMatches = applyPatchPayload && typeof toolInput.patch === 'string'
+    ? toolInput.patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)$/gm)
+    : [];
+  const patchTargetPaths = [...patchPathMatches].map(([, targetPath]) => targetPath);
+  const projectPath = typeof payload?.project_path === 'string' && payload.project_path
+    ? payload.project_path
+    : undefined;
+  const cwd = typeof payload?.cwd === 'string' && payload.cwd ? payload.cwd : undefined;
   const workspacePath = isPayloadObject && Array.isArray(payload.workspacePaths) ? payload.workspacePaths[0] : undefined;
-  const requestedWorkingDirectory = typeof payload?.cwd === 'string' && payload.cwd
-    ? payload.cwd
-    : typeof workspacePath === 'string' && workspacePath
-      ? workspacePath
-      : process.cwd();
+  const workspaceWorkingDirectory = typeof workspacePath === 'string' && workspacePath ? workspacePath : process.cwd();
+  const requestedWorkingDirectory = projectPath ?? cwd ?? workspaceWorkingDirectory;
   const sharedTargetPath = toolInput.file_path ?? toolInput.notebook_path ?? toolInput.file;
   const targetPaths = antigravityPayload
     ? [toolCall.args?.TargetFile]
-    : [sharedTargetPath, ...(Array.isArray(toolInput.edits) ? toolInput.edits.map(edit => edit?.file_path ?? sharedTargetPath) : [])];
+    : [sharedTargetPath, ...(Array.isArray(toolInput.edits) ? toolInput.edits.map(edit => edit?.file_path ?? sharedTargetPath) : []), ...patchTargetPaths];
 
   return {
     antigravityPayload,
@@ -40,7 +48,7 @@ export function readHookInput() {
         : undefined,
     source: payload?.source,
     targetPaths: [...new Set(targetPaths.filter(targetPath => typeof targetPath === 'string' && targetPath))],
-    toolName: antigravityPayload ? toolCall.name : payload?.tool_name,
+    toolName,
     workingDirectory: path.resolve(requestedWorkingDirectory),
   };
 }
