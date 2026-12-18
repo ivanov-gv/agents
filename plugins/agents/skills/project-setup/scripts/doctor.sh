@@ -17,7 +17,7 @@ fail_check() {
 }
 
 record_version() {
-  printf 'ok %s: %s\n' "$1" "$2"
+  printf 'ok plugin %s: %s\n' "$1" "$2"
   versions="${versions}${versions:+, }$1=$2"
   if [ -z "$version_reference" ]; then
     version_reference=$2
@@ -56,17 +56,15 @@ read_json_version() {
 
 git_path=$(command -v git 2>/dev/null) || git_path=
 node_path=$(command -v node 2>/dev/null) || node_path=
-missing_tools=
 if [ -z "$git_path" ]; then
-  missing_tools=git
+  fail_check 'tool git' 'not found'
+else
+  printf 'ok tool git: %s\n' "$git_path"
 fi
 if [ -z "$node_path" ]; then
-  missing_tools="${missing_tools}${missing_tools:+, }node"
-fi
-if [ -n "$missing_tools" ]; then
-  fail_check tools "missing $missing_tools"
+  fail_check 'tool node' 'not found'
 else
-  printf 'ok tools: git=%s node=%s\n' "$git_path" "$node_path"
+  printf 'ok tool node: %s\n' "$node_path"
 fi
 
 versions=
@@ -76,22 +74,22 @@ expectation_mismatch=0
 
 claude_plugins="$HOME/.claude/plugins/installed_plugins.json"
 if [ ! -f "$claude_plugins" ]; then
-  printf 'skip claude: not installed\n'
+  printf 'skip plugin claude: not installed\n'
 elif [ -z "$node_path" ]; then
-  fail_check claude 'node is required to read installed_plugins.json'
+  fail_check 'plugin claude' 'node is required to read installed_plugins.json'
 else
   claude_version=$(read_json_version "$claude_plugins" claude)
   read_status=$?
   case "$read_status" in
     0) record_version claude "$claude_version" ;;
-    3) printf 'skip claude: agents@ivanov-gv not installed\n' ;;
-    *) fail_check claude 'cannot read agents@ivanov-gv version from installed_plugins.json' ;;
+    3) printf 'skip plugin claude: agents@ivanov-gv not installed\n' ;;
+    *) fail_check 'plugin claude' 'cannot read agents@ivanov-gv version from installed_plugins.json' ;;
   esac
 fi
 
 codex_cache="$HOME/.codex/plugins/cache/ivanov-gv/agents"
 if [ ! -d "$codex_cache" ]; then
-  printf 'skip codex: not installed\n'
+  printf 'skip plugin codex: not installed\n'
 else
   codex_version=$(
     for version_directory in "$codex_cache"/*; do
@@ -102,31 +100,31 @@ else
   if [ -n "$codex_version" ]; then
     record_version codex "$codex_version"
   else
-    printf 'skip codex: no cached plugin versions\n'
+    printf 'skip plugin codex: no cached plugin versions\n'
   fi
 fi
 
 junie_plugin="$HOME/.junie/extensions/github-ivanov-gv-agents/agents/.claude-plugin/plugin.json"
 if [ ! -f "$junie_plugin" ]; then
-  printf 'skip junie: not installed\n'
+  printf 'skip plugin junie: not installed\n'
 elif [ -z "$node_path" ]; then
-  fail_check junie 'node is required to read plugin.json'
+  fail_check 'plugin junie' 'node is required to read plugin.json'
 else
   junie_version=$(read_json_version "$junie_plugin" junie)
   if [ "$?" -eq 0 ]; then
     record_version junie "$junie_version"
   else
-    fail_check junie 'cannot read version from plugin.json'
+    fail_check 'plugin junie' 'cannot read version from plugin.json'
   fi
 fi
 
 if ! command -v agy >/dev/null 2>&1; then
-  printf 'skip antigravity: agy not found\n'
+  printf 'skip plugin antigravity: agy not found\n'
 else
   agy_output=$(agy plugin list 2>/dev/null)
   agy_status=$?
   if [ "$agy_status" -ne 0 ]; then
-    fail_check antigravity 'agy plugin list failed'
+    fail_check 'plugin antigravity' 'agy plugin list failed'
   else
     antigravity_version=
     antigravity_entry_found=0
@@ -145,9 +143,9 @@ EOF
     if [ "$antigravity_entry_found" -eq 1 ] && [ -n "$antigravity_version" ]; then
       record_version antigravity "$antigravity_version"
     elif [ "$antigravity_entry_found" -eq 1 ]; then
-      fail_check antigravity 'enabled agents plugin has no version'
+      fail_check 'plugin antigravity' 'enabled agents plugin has no version'
     else
-      printf 'skip antigravity: agents plugin not enabled\n'
+      printf 'skip plugin antigravity: agents plugin not enabled\n'
     fi
   fi
 fi
@@ -155,11 +153,17 @@ fi
 developer_cli_found=0
 for developer_cli in junie agy opencode claude; do
   developer_cli_path=$(command -v "$developer_cli" 2>/dev/null) || developer_cli_path=
+  if [ -z "$developer_cli_path" ] && [ "$developer_cli" = opencode ]; then
+    opencode_path=${OPENCODE:-$HOME/.opencode/bin/opencode}
+    if [ -x "$opencode_path" ]; then
+      developer_cli_path=$opencode_path
+    fi
+  fi
   if [ -n "$developer_cli_path" ]; then
-    printf 'ok %s: %s\n' "$developer_cli" "$developer_cli_path"
+    printf 'ok tool %s: %s\n' "$developer_cli" "$developer_cli_path"
     developer_cli_found=1
   else
-    printf 'skip %s: not found\n' "$developer_cli"
+    printf 'skip tool %s: not found\n' "$developer_cli"
   fi
 done
 if [ "$developer_cli_found" -eq 0 ]; then

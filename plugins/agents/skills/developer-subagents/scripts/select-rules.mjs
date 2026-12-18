@@ -61,6 +61,43 @@ function requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredF
   }
 }
 
+function guidelineAppliesToRequestedPaths(guideline, requestedPaths, projectRoot) {
+  const pathPatterns = guideline.paths.map(globToRegExp);
+  return requestedPaths.some(requestedPath => {
+    if (!pathPatterns.some(pattern => pattern.test(requestedPath))) return false;
+    return (guideline.requires ?? []).every(requiredFile =>
+      requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile));
+  });
+}
+
+function readProjectGuidelines(manifestPath, projectRoot) {
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Invalid project guideline manifest ${manifestPath}: ${error.message}`);
+  }
+
+  if (!Array.isArray(manifest?.guidelines)) {
+    throw new Error(`Invalid project guideline manifest ${manifestPath}: guidelines must be an array`);
+  }
+  for (const [index, guideline] of manifest.guidelines.entries()) {
+    const hasSource = typeof guideline?.source === 'string' && guideline.source.length > 0;
+    const hasPaths = Array.isArray(guideline?.paths) && guideline.paths.every(pathGlob => typeof pathGlob === 'string');
+    const hasValidRequires = guideline?.requires === undefined ||
+      (Array.isArray(guideline.requires) && guideline.requires.every(requiredFile => typeof requiredFile === 'string'));
+    if (!hasSource || !hasPaths || !hasValidRequires) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: guideline ${index + 1} must have a source, paths, and optional requires array`);
+    }
+
+    const sourcePath = path.resolve(projectRoot, guideline.source);
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error(`Invalid project guideline manifest ${manifestPath}: source does not exist: ${guideline.source}`);
+    }
+  }
+  return manifest.guidelines;
+}
+
 const commandArguments = process.argv.slice(2);
 const rulesOnly = commandArguments[0] === '--rules-only';
 const argumentOffset = rulesOnly ? 1 : 0;
@@ -93,18 +130,29 @@ const requestedSkills = pathSelectionArguments
   ? (separatorIndex < 0 ? [] : selectorArguments.slice(separatorIndex + 1))
   : (separatorIndex < 0 ? selectorArguments : selectorArguments.slice(separatorIndex + 1));
 const pathSelectedSkills = [];
-if (requestedPaths.length) {
+let selectedProjectGuidelineSources;
+if (pathSelectionArguments) {
   const projectRoot = process.cwd();
-  const guidelinesPath = path.resolve(skillsDirectory, '..', 'guidelines.json');
-  const guidelines = JSON.parse(fs.readFileSync(guidelinesPath, 'utf8')).guidelines;
-  for (const guideline of guidelines) {
-    const pathPatterns = guideline.paths.map(globToRegExp);
-    const guidelineAppliesToRequestedPath = requestedPaths.some(requestedPath => {
-      if (!pathPatterns.some(pattern => pattern.test(requestedPath))) return false;
-      return (guideline.requires ?? []).every(requiredFile =>
-        requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile));
-    });
-    if (guidelineAppliesToRequestedPath) pathSelectedSkills.push(guideline.skill);
+  if (requestedPaths.length) {
+    const guidelinesPath = path.resolve(skillsDirectory, '..', 'guidelines.json');
+    const guidelines = JSON.parse(fs.readFileSync(guidelinesPath, 'utf8')).guidelines;
+    for (const guideline of guidelines) {
+      if (guidelineAppliesToRequestedPaths(guideline, requestedPaths, projectRoot)) pathSelectedSkills.push(guideline.skill);
+    }
+  }
+
+  const projectGuidelinesPath = path.join(projectRoot, '.agents/guidelines.json');
+  if (fs.existsSync(projectGuidelinesPath)) {
+    let projectGuidelines;
+    try {
+      projectGuidelines = readProjectGuidelines(projectGuidelinesPath, projectRoot);
+    } catch (error) {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(2);
+    }
+    const matchingProjectGuidelines = projectGuidelines.filter(guideline =>
+      guidelineAppliesToRequestedPaths(guideline, requestedPaths, projectRoot));
+    selectedProjectGuidelineSources = [...new Set(matchingProjectGuidelines.map(guideline => guideline.source))];
   }
 }
 
@@ -117,6 +165,9 @@ if (unknownSkills.length) {
   const developerRulesPath = path.resolve(scriptDirectory, '..', 'developer-rules.md');
   const developerRules = fs.readFileSync(developerRulesPath, 'utf8');
   process.stderr.write(`select-rules: ${selectedSkills.join(' ')}\n`);
+  if (selectedProjectGuidelineSources !== undefined) {
+    process.stderr.write(`project-guidelines: ${selectedProjectGuidelineSources.join(' ')}\n`);
+  }
   if (rulesOnly) {
     const output = selectedSkills.map(readSkillRules).join('\n\n');
     if (output) process.stdout.write(`${output}\n`);

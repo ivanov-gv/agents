@@ -37,13 +37,23 @@ select_rules() {
   fi
   set +f
   selected_line=$(printf '%s\n' "$selection_output" | awk '/^select-rules: / {selected_line = $0} END {print selected_line}')
+  project_guidelines_line=$(printf '%s\n' "$selection_output" | awk '/^project-guidelines:/ {project_guidelines_line = $0} END {print project_guidelines_line}')
   case "$selected_line" in
     "select-rules: "*) selected_skills=${selected_line#select-rules: } ;;
     *) echo "Could not read selected skills from select-rules output" >&2; return 1 ;;
   esac
+  case "$project_guidelines_line" in
+    "project-guidelines: "*) project_guidelines=${project_guidelines_line#project-guidelines: } ;;
+    "") project_guidelines= ;;
+    *) echo "Could not read project guidelines from select-rules output" >&2; return 1 ;;
+  esac
   if [ -n "$selected_skills" ]; then
     task="$task
 Skills for this step: $selected_skills."
+  fi
+  if [ -n "$project_guidelines" ]; then
+    task="$task
+Project guidelines for this step: $project_guidelines. Read them before you change code."
   fi
 }
 
