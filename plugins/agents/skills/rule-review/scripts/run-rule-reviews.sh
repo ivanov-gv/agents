@@ -137,6 +137,15 @@ case "$selected_line" in
     exit 1
     ;;
 esac
+project_guidelines_line=$(printf '%s\n' "$selection_output" | awk '/^project-guidelines:/ {project_guidelines_line = $0} END {print project_guidelines_line}')
+case "$project_guidelines_line" in
+  'project-guidelines: '*) project_guidelines=${project_guidelines_line#project-guidelines: } ;;
+  '') project_guidelines= ;;
+  *)
+    printf 'Could not read project guidelines from select-rules output\n' >&2
+    exit 1
+    ;;
+esac
 
 printf '%s\n' "$selected_skills" | tr ' ' '\n' | sed '/^$/d' > "$run_directory/reviewers.txt"
 printf 'project\n' >> "$run_directory/reviewers.txt"
@@ -151,6 +160,9 @@ while IFS= read -r reviewer; do
     printf '\n# Your rule list\n'
     if [ "$reviewer" = project ]; then
       printf "%s\n" "The project's own rules: AGENTS.md at the root and in each changed path, and the guideline files they link."
+      if [ -n "$project_guidelines" ]; then
+        printf 'Project guideline files: %s\n' "$project_guidelines"
+      fi
     else
       node "$select_rules_script" --rules-only "$reviewer" || exit 1
     fi

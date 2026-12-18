@@ -247,12 +247,79 @@ const projectWithoutGoModule = path.join(selectRulesFixtureDirectory, 'without-g
 const projectWithGoModule = path.join(selectRulesFixtureDirectory, 'with-go-module');
 const projectWithNestedGoModule = path.join(selectRulesFixtureDirectory, 'with-nested-go-module');
 const projectWithOtherGoModule = path.join(selectRulesFixtureDirectory, 'with-other-go-module');
+const projectWithGuidelines = path.join(selectRulesFixtureDirectory, 'with-guidelines');
+const invalidGuidelineProjects = [];
+const invalidGuidelineSourceProjects = [];
+const invalidGuidelineManifestLinkProjects = [];
 const specialGoPath = 'dir with space/Zürich.go';
 const nulPathsFile = path.join(selectRulesFixtureDirectory, 'nul-paths.txt');
 const newlinePathsFile = path.join(selectRulesFixtureDirectory, 'newline-paths.txt');
 fs.mkdirSync(projectWithoutGoModule);
 fs.mkdirSync(projectWithGoModule);
 fs.writeFileSync(path.join(projectWithGoModule, 'go.mod'), 'module fixture\n');
+const projectGuidelineDirectory = path.join(projectWithGuidelines, '.agents');
+fs.mkdirSync(projectGuidelineDirectory, {recursive: true});
+fs.mkdirSync(path.join(projectWithGuidelines, 'a'));
+fs.mkdirSync(path.join(projectWithGuidelines, 'docs'));
+fs.writeFileSync(path.join(projectWithGuidelines, 'a/go.mod'), 'module fixture\n');
+fs.writeFileSync(path.join(projectWithGuidelines, 'docs/go.md'), 'Go project rules\n');
+fs.writeFileSync(path.join(projectWithGuidelines, 'docs/py.md'), 'Python project rules\n');
+fs.writeFileSync(path.join(projectGuidelineDirectory, 'guidelines-data.json'), JSON.stringify({guidelines: [
+  {source: 'docs/go.md', paths: ['**/*.go'], requires: ['go.mod']},
+  {source: 'docs/py.md', paths: ['**/*.py']},
+]}));
+fs.symlinkSync('guidelines-data.json', path.join(projectGuidelineDirectory, 'guidelines.json'));
+for (const [name, manifestContents, sourceExists] of [
+  ['bad-json', '{', false],
+  ['missing-source', JSON.stringify({guidelines: [{paths: ['**/*.go']}] }), false],
+  ['missing-paths', JSON.stringify({guidelines: [{source: 'docs/go.md'}] }), true],
+  ['source-not-found', JSON.stringify({guidelines: [{source: 'docs/missing.md', paths: ['**/*.go']}] }), false],
+]) {
+  const projectDirectory = path.join(selectRulesFixtureDirectory, name);
+  const agentsDirectory = path.join(projectDirectory, '.agents');
+  fs.mkdirSync(agentsDirectory, {recursive: true});
+  if (sourceExists) {
+    fs.mkdirSync(path.join(projectDirectory, 'docs'));
+    fs.writeFileSync(path.join(projectDirectory, 'docs/go.md'), 'Project Go rules\n');
+  }
+  fs.writeFileSync(path.join(agentsDirectory, 'guidelines.json'), manifestContents);
+  invalidGuidelineProjects.push({name, projectDirectory});
+}
+fs.writeFileSync(path.join(selectRulesFixtureDirectory, 'x.md'), 'Outside project source\n');
+const invalidSourceFixtures = [
+  ['source-parent-traversal', '../x.md', false],
+  ['source-absolute', '/etc/hostname', false],
+  ['source-directory', 'docs/rules', true],
+  ['source-whitespace', 'docs/a b.md', true],
+  ['source-newline', 'docs/rules\n.md', true],
+];
+for (const [name, source, createSource] of invalidSourceFixtures) {
+  const projectDirectory = path.join(selectRulesFixtureDirectory, name);
+  const agentsDirectory = path.join(projectDirectory, '.agents');
+  fs.mkdirSync(agentsDirectory, {recursive: true});
+  if (createSource) {
+    const sourcePath = path.join(projectDirectory, source);
+    fs.mkdirSync(path.dirname(sourcePath), {recursive: true});
+    if (name === 'source-directory') fs.mkdirSync(sourcePath);
+    else fs.writeFileSync(sourcePath, 'Invalid source fixture\n');
+  }
+  fs.writeFileSync(path.join(agentsDirectory, 'guidelines.json'), JSON.stringify({guidelines: [
+    {source, paths: ['**/*.go']},
+  ]}));
+  invalidGuidelineSourceProjects.push({name, projectDirectory});
+}
+const outsideGuidelinesPath = path.join(selectRulesFixtureDirectory, 'outside-guidelines.json');
+fs.writeFileSync(outsideGuidelinesPath, JSON.stringify({guidelines: []}));
+for (const [name, target] of [
+  ['dangling-manifest-link', 'missing-guidelines.json'],
+  ['outside-manifest-link', outsideGuidelinesPath],
+]) {
+  const projectDirectory = path.join(selectRulesFixtureDirectory, name);
+  const agentsDirectory = path.join(projectDirectory, '.agents');
+  fs.mkdirSync(agentsDirectory, {recursive: true});
+  fs.symlinkSync(target, path.join(agentsDirectory, 'guidelines.json'));
+  invalidGuidelineManifestLinkProjects.push({name, projectDirectory});
+}
 fs.writeFileSync(nulPathsFile, `${specialGoPath}\0`);
 fs.writeFileSync(newlinePathsFile, `${specialGoPath}\n`);
 const nestedGoModuleDirectory = path.join(projectWithNestedGoModule, 'services/backend');
@@ -438,6 +505,37 @@ const selectRulesFixtures = [
       ? '' : 'must print only developer rules and report an empty selection',
   },
   {
+    name: 'project guideline manifest selects the matching Go file and ancestor requirement',
+    args: ['--paths', 'a/b.go', '--'],
+    cwd: projectWithGuidelines,
+    status: 0,
+    check: result => {
+      const noManifestResult = spawnSync(process.execPath, [selectRulesScript, '--paths', 'a/b.go', '--'], {
+        encoding: 'utf8',
+        cwd: projectWithGoModule,
+      });
+      if (noManifestResult.error || result.stdout !== noManifestResult.stdout) return 'must leave stdout unchanged';
+      return result.stderr === `${noManifestResult.stderr}project-guidelines: docs/go.md\n`
+        ? '' : `must select docs/go.md for a Go path when its ancestor requirement exists; got ${JSON.stringify(result.stderr)}`;
+    },
+  },
+  {
+    name: 'project guideline manifest selects the matching Python file',
+    args: ['--paths', 'a/b.py', '--'],
+    cwd: projectWithGuidelines,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general\nproject-guidelines: docs/py.md\n'
+      ? '' : `must select docs/py.md for a Python path; got ${JSON.stringify(result.stderr)}`,
+  },
+  {
+    name: 'project guideline manifest reports an empty selection',
+    args: ['--paths', 'a/c.txt'],
+    cwd: projectWithGuidelines,
+    status: 0,
+    check: result => result.stdout === developerRules && result.stderr === 'select-rules: \nproject-guidelines: \n'
+      ? '' : `must report an empty project-guideline list when the manifest exists but no path matches; got ${JSON.stringify(result.stderr)}`,
+  },
+  {
     name: 'question wildcard matches one character',
     script: wildcardSelectorScript,
     args: ['--paths', 'src/main1.js'],
@@ -467,12 +565,33 @@ try {
     const problem = fixture.check(result);
     if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
   }
+  for (const {name, projectDirectory} of invalidGuidelineProjects) {
+    const result = spawnSync(process.execPath, [selectRulesScript, '--paths', 'a/b.go'], {
+      encoding: 'utf8',
+      cwd: projectDirectory,
+    });
+    const manifestPath = path.join(projectDirectory, '.agents/guidelines.json');
+    if (result.error || result.status !== 2 || !result.stderr.includes(manifestPath)) {
+      fail(`select-rules fixture "${name}" must name ${manifestPath} and exit 2: ${result.error ?? `exit ${result.status}: ${result.stderr.trim()}`}`);
+    }
+  }
+  for (const {name, projectDirectory} of [...invalidGuidelineSourceProjects, ...invalidGuidelineManifestLinkProjects]) {
+    const result = spawnSync(process.execPath, [selectRulesScript, '--paths', 'a/b.go'], {
+      encoding: 'utf8',
+      cwd: projectDirectory,
+    });
+    const manifestPath = path.join(projectDirectory, '.agents/guidelines.json');
+    if (result.error || result.status !== 2 || result.stdout !== '' || !result.stderr.includes(manifestPath)) {
+      fail(`select-rules fixture "${name}" must print no stdout, name ${manifestPath}, and exit 2: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+    }
+  }
 
   const warningScriptDirectory = path.join(selectRulesFixtureDirectory, 'warning-script');
   fs.mkdirSync(warningScriptDirectory);
   fs.writeFileSync(path.join(warningScriptDirectory, 'select-rules.mjs'), [
     "process.stderr.write('Warning: before selection\\n');",
     "process.stderr.write('select-rules: code-general\\n');",
+    "process.stderr.write('project-guidelines: docs/go.md\\n');",
     "process.stderr.write('Warning: after selection\\n');",
     "process.stdout.write('fixture rules\\n');",
   ].join('\n'));
@@ -483,9 +602,9 @@ try {
     'fixture', runnerSetupScript, warningScriptDirectory, 'fixture task', warningRulesFile,
   ], {encoding: 'utf8', env: {...process.env, RULE_PATHS: '', SKILLS: ''}});
   if (warningRun.error || warningRun.status !== 0 || warningRun.stderr !== '' ||
-      warningRun.stdout !== 'fixture task\nSkills for this step: code-general.\n' ||
+      warningRun.stdout !== 'fixture task\nSkills for this step: code-general.\nProject guidelines for this step: docs/go.md. Read them before you change code.\n' ||
       fs.readFileSync(warningRulesFile, 'utf8') !== 'fixture rules\n') {
-    fail(`runner-setup fixture "selector stderr warnings" must use the last select-rules line without leaking warnings: ${warningRun.error ?? warningRun.stderr.trim()}`);
+    fail(`runner-setup fixture must pass project guidelines through and ignore selector warnings: ${warningRun.error ?? warningRun.stderr.trim()}`);
   }
 } finally {
   fs.rmSync(selectRulesFixtureDirectory, {recursive: true, force: true});
@@ -729,7 +848,13 @@ try {
     const baseGoModule = 'module fixture\n';
     const changedGoModule = 'module fixture.changed\n';
     fs.writeFileSync(path.join(worktree, 'go.mod'), baseGoModule);
-    const addBase = runFixtureGit(['add', 'go.mod']);
+    fs.mkdirSync(path.join(worktree, '.agents'), {recursive: true});
+    fs.mkdirSync(path.join(worktree, 'docs'), {recursive: true});
+    fs.writeFileSync(path.join(worktree, '.agents/guidelines.json'), JSON.stringify({guidelines: [
+      {source: 'docs/project-go.md', paths: ['**/*.go']},
+    ]}));
+    fs.writeFileSync(path.join(worktree, 'docs/project-go.md'), 'Project Go rules\n');
+    const addBase = runFixtureGit(['add', 'go.mod', '.agents/guidelines.json', 'docs/project-go.md']);
     const commitBase = addBase.status === 0
       ? runFixtureGit(['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base'])
       : addBase;
@@ -873,7 +998,11 @@ fi
             }
             const ruleList = rulesFile.slice(ruleListIndex + ruleListMarker.length).trim();
             if (reviewer === 'project') {
-              if (ruleList !== "The project's own rules: AGENTS.md at the root and in each changed path, and the guideline files they link.") {
+              const projectGuidelineRuleList = [
+                "The project's own rules: AGENTS.md at the root and in each changed path, and the guideline files they link.",
+                'Project guideline files: docs/project-go.md',
+              ].join('\n');
+              if (ruleList !== projectGuidelineRuleList) {
                 fail('rule-review fixture "project rules" must direct the reviewer to project guidance');
               }
             } else {
@@ -1069,6 +1198,192 @@ for (const runnerScriptName of runnerScriptNames) {
 for (const script of shellScripts) {
   const sh = spawnSync('bash', ['-n', script], {stdio: 'inherit'});
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
+}
+
+const doctorScript = path.join(plugin, 'skills/project-setup/scripts/doctor.sh');
+const doctorFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-doctor-fixtures-'));
+try {
+  const doctorHome = path.join(doctorFixtureDirectory, 'home');
+  const doctorToolsDirectory = path.join(doctorFixtureDirectory, 'tools');
+  const doctorDeveloperDirectory = path.join(doctorFixtureDirectory, 'developer-tools');
+  fs.mkdirSync(doctorHome);
+  fs.mkdirSync(doctorToolsDirectory);
+  fs.mkdirSync(doctorDeveloperDirectory);
+
+  const findExecutable = executableName => {
+    for (const directory of process.env.PATH.split(path.delimiter)) {
+      const executablePath = path.join(directory || '.', executableName);
+      try {
+        fs.accessSync(executablePath, fs.constants.X_OK);
+        return executablePath;
+      } catch {}
+    }
+    return '';
+  };
+  const doctorToolPaths = new Map([
+    ['node', process.execPath],
+    ...['git', 'sort', 'tail', 'timeout'].map(executableName => [executableName, findExecutable(executableName)]),
+  ]);
+  let doctorToolsReady = true;
+  for (const [executableName, executablePath] of doctorToolPaths) {
+    if (!executablePath) {
+      fail(`doctor fixture requires ${executableName}`);
+      doctorToolsReady = false;
+      continue;
+    }
+    fs.symlinkSync(executablePath, path.join(doctorToolsDirectory, executableName));
+  }
+  const claudePluginsDirectory = path.join(doctorHome, '.claude/plugins');
+  const codexCacheDirectory = path.join(doctorHome, '.codex/plugins/cache/ivanov-gv/agents');
+  const junieManifestPath = path.join(doctorHome, '.junie/extensions/github-ivanov-gv-agents/agents/.claude-plugin/plugin.json');
+  fs.mkdirSync(claudePluginsDirectory, {recursive: true});
+  fs.mkdirSync(path.join(codexCacheDirectory, '2.6.0'), {recursive: true});
+  fs.mkdirSync(path.join(codexCacheDirectory, '2.14.0'), {recursive: true});
+  fs.mkdirSync(path.dirname(junieManifestPath), {recursive: true});
+  const claudeInstalledPluginsPath = path.join(claudePluginsDirectory, 'installed_plugins.json');
+  fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
+  fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+  const agyStubPath = path.join(doctorDeveloperDirectory, 'agy');
+  fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
+  fs.chmodSync(agyStubPath, 0o755);
+  const timeoutLogPath = path.join(doctorFixtureDirectory, 'timeout-args.log');
+  const timeoutStubPath = path.join(doctorDeveloperDirectory, 'timeout');
+  const timeoutExecutable = findExecutable('timeout');
+  fs.writeFileSync(timeoutStubPath, `#!/bin/sh\nprintf '%s\\n' "$*" > "$TIMEOUT_LOG"\nexec "${timeoutExecutable}" "$@"\n`);
+  fs.chmodSync(timeoutStubPath, 0o755);
+  const opencodeStubPath = path.join(doctorHome, '.opencode/bin/opencode');
+  fs.mkdirSync(path.dirname(opencodeStubPath), {recursive: true});
+  fs.writeFileSync(opencodeStubPath, '#!/bin/sh\nexit 0\n');
+  fs.chmodSync(opencodeStubPath, 0o755);
+
+  const runDoctor = (developerToolsPath, args = [], overrides = {}) => {
+    const environment = {
+      ...process.env,
+      HOME: doctorHome,
+      PATH: developerToolsPath ? [developerToolsPath, doctorToolsDirectory].join(path.delimiter) : doctorToolsDirectory,
+      ...overrides,
+    };
+    if (!Object.hasOwn(overrides, 'OPENCODE')) delete environment.OPENCODE;
+    return spawnSync(doctorScript, args, {encoding: 'utf8', env: environment});
+  };
+  if (doctorToolsReady) {
+    const matchingVersionsRun = runDoctor(doctorDeveloperDirectory, [], {TIMEOUT_LOG: timeoutLogPath});
+    const matchingVersionsLine = 'ok versions: claude=2.14.0, codex=2.14.0, junie=2.14.0, antigravity=2.14.0';
+    const matchingVersionOutput = matchingVersionsRun.stdout.split('\n');
+    if (matchingVersionsRun.error || matchingVersionsRun.status !== 0 ||
+        !matchingVersionOutput.includes(matchingVersionsLine) ||
+        !matchingVersionOutput.includes('ok plugin claude: 2.14.0') ||
+        !matchingVersionOutput.includes('ok plugin codex: 2.14.0') ||
+        !matchingVersionOutput.includes('ok plugin junie: 2.14.0') ||
+        !matchingVersionOutput.includes('ok plugin antigravity: 2.14.0') ||
+        !matchingVersionOutput.includes(`ok tool opencode: ${opencodeStubPath}`)) {
+      fail(`doctor matching-versions fixture must pass with the highest Codex version: ${matchingVersionsRun.error ?? `exit ${matchingVersionsRun.status}: ${matchingVersionsRun.stdout.trim()} ${matchingVersionsRun.stderr.trim()}`}`);
+    }
+    if (!fs.existsSync(timeoutLogPath) || fs.readFileSync(timeoutLogPath, 'utf8') !== '20 agy plugin list\n') {
+      fail('doctor Antigravity fixture must run agy plugin list under timeout 20');
+    }
+
+    fs.rmSync(codexCacheDirectory, {recursive: true, force: true});
+    fs.mkdirSync(path.join(codexCacheDirectory, 'latest'), {recursive: true});
+    const unversionedCodexCacheRun = runDoctor(doctorDeveloperDirectory);
+    if (unversionedCodexCacheRun.error || unversionedCodexCacheRun.status !== 1 ||
+        !unversionedCodexCacheRun.stdout.includes('fail plugin codex:')) {
+      fail(`doctor Codex fixture must fail when its cache has no version folders: ${unversionedCodexCacheRun.error ?? `exit ${unversionedCodexCacheRun.status}: ${unversionedCodexCacheRun.stdout.trim()} ${unversionedCodexCacheRun.stderr.trim()}`}`);
+    }
+    fs.rmSync(path.join(codexCacheDirectory, 'latest'), {recursive: true, force: true});
+    fs.mkdirSync(path.join(codexCacheDirectory, '2.6.0'), {recursive: true});
+    fs.mkdirSync(path.join(codexCacheDirectory, '2.14.0'), {recursive: true});
+
+    fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {
+      'agents@ivanov-gv': [{version: '2.14.0'}, {version: '2.13.0'}],
+    }}));
+    const differingClaudeVersionsRun = runDoctor(doctorDeveloperDirectory);
+    const differingClaudeLine = differingClaudeVersionsRun.stdout.split('\n').find(line => line.startsWith('fail plugin claude:'));
+    if (differingClaudeVersionsRun.error || differingClaudeVersionsRun.status !== 1 ||
+        !differingClaudeLine?.includes('2.14.0') || !differingClaudeLine.includes('2.13.0')) {
+      fail(`doctor Claude fixture must list every differing agents version: ${differingClaudeVersionsRun.error ?? `exit ${differingClaudeVersionsRun.status}: ${differingClaudeVersionsRun.stdout.trim()} ${differingClaudeVersionsRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
+
+    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- other-plugin (enabled, 1.0.0)\'\n');
+    const missingAntigravityRun = runDoctor(doctorDeveloperDirectory);
+    if (missingAntigravityRun.error || missingAntigravityRun.status !== 0 ||
+        !missingAntigravityRun.stdout.includes('skip plugin antigravity: not installed')) {
+      fail(`doctor Antigravity missing-plugin fixture must skip: ${missingAntigravityRun.error ?? `exit ${missingAntigravityRun.status}: ${missingAntigravityRun.stdout.trim()} ${missingAntigravityRun.stderr.trim()}`}`);
+    }
+    const missingAgyRun = runDoctor('', [], {OPENCODE: opencodeStubPath});
+    if (missingAgyRun.error || missingAgyRun.status !== 1 ||
+        !missingAgyRun.stdout.includes('fail plugin antigravity: agy not found')) {
+      fail(`doctor missing-agy fixture must fail to check Antigravity: ${missingAgyRun.error ?? `exit ${missingAgyRun.status}: ${missingAgyRun.stdout.trim()} ${missingAgyRun.stderr.trim()}`}`);
+    }
+    for (const [name, script] of [
+      ['disabled', '#!/bin/sh\nprintf \'%s\\n\' \'- agents (disabled, 2.14.0)\'\n'],
+      ['unparseable', '#!/bin/sh\nprintf \'%s\\n\' \'- agents are enabled maybe\'\n'],
+      ['failing', '#!/bin/sh\nexit 1\n'],
+    ]) {
+      fs.writeFileSync(agyStubPath, script);
+      fs.chmodSync(agyStubPath, 0o755);
+      const antigravityRun = runDoctor(doctorDeveloperDirectory);
+      if (antigravityRun.error || antigravityRun.status !== 1 || !antigravityRun.stdout.includes('fail plugin antigravity:')) {
+        fail(`doctor Antigravity ${name} fixture must fail: ${antigravityRun.error ?? `exit ${antigravityRun.status}: ${antigravityRun.stdout.trim()} ${antigravityRun.stderr.trim()}`}`);
+      }
+    }
+    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
+    fs.chmodSync(agyStubPath, 0o755);
+
+    fs.writeFileSync(claudeInstalledPluginsPath, '{');
+    const malformedClaudeRun = runDoctor(doctorDeveloperDirectory);
+    if (malformedClaudeRun.error || malformedClaudeRun.status !== 1 ||
+        !malformedClaudeRun.stdout.includes('fail plugin claude:') || malformedClaudeRun.stdout.includes('skip plugin claude:')) {
+      fail(`doctor malformed Claude manifest fixture must fail: ${malformedClaudeRun.error ?? `exit ${malformedClaudeRun.status}: ${malformedClaudeRun.stdout.trim()} ${malformedClaudeRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
+
+    fs.writeFileSync(junieManifestPath, '{');
+    const malformedJunieRun = runDoctor(doctorDeveloperDirectory);
+    if (malformedJunieRun.error || malformedJunieRun.status !== 1 ||
+        !malformedJunieRun.stdout.includes('fail plugin junie:') || malformedJunieRun.stdout.includes('skip plugin junie:')) {
+      fail(`doctor malformed Junie manifest fixture must fail: ${malformedJunieRun.error ?? `exit ${malformedJunieRun.status}: ${malformedJunieRun.stdout.trim()} ${malformedJunieRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+
+    fs.rmSync(claudeInstalledPluginsPath);
+    fs.rmSync(codexCacheDirectory, {recursive: true, force: true});
+    fs.rmSync(junieManifestPath);
+    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- other-plugin (enabled, 1.0.0)\'\n');
+    const expectedWithoutHarnessesRun = runDoctor(doctorDeveloperDirectory, ['--expect', '2.14.0']);
+    const noHarnessesFailureLine = expectedWithoutHarnessesRun.stdout.split('\n').find(line => line.startsWith('fail versions:'));
+    if (expectedWithoutHarnessesRun.error || expectedWithoutHarnessesRun.status !== 1 ||
+        !noHarnessesFailureLine?.includes('no installed harnesses') || !noHarnessesFailureLine.includes('expected 2.14.0')) {
+      fail(`doctor --expect fixture must fail when no harness versions are found: ${expectedWithoutHarnessesRun.error ?? `exit ${expectedWithoutHarnessesRun.status}: ${expectedWithoutHarnessesRun.stdout.trim()} ${expectedWithoutHarnessesRun.stderr.trim()}`}`);
+    }
+
+    fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
+    fs.mkdirSync(path.join(codexCacheDirectory, '2.6.0'), {recursive: true});
+    fs.mkdirSync(path.join(codexCacheDirectory, '2.14.0'), {recursive: true});
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
+    fs.chmodSync(agyStubPath, 0o755);
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.10.0'}));
+    const mismatchedVersionsRun = runDoctor(doctorDeveloperDirectory);
+    const mismatchLine = mismatchedVersionsRun.stdout.split('\n').find(line => line.startsWith('fail versions:'));
+    if (mismatchedVersionsRun.error || mismatchedVersionsRun.status !== 1 || !mismatchLine?.includes('junie=2.10.0')) {
+      fail(`doctor version-mismatch fixture must name junie=2.10.0: ${mismatchedVersionsRun.error ?? `exit ${mismatchedVersionsRun.status}: ${mismatchedVersionsRun.stdout.trim()} ${mismatchedVersionsRun.stderr.trim()}`}`);
+    }
+
+    fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
+    const expectedVersionRun = runDoctor(doctorDeveloperDirectory, ['--expect', '2.15.0']);
+    if (expectedVersionRun.error || expectedVersionRun.status !== 1 || !expectedVersionRun.stdout.includes('fail versions:') || !expectedVersionRun.stdout.includes('expected 2.15.0')) {
+      fail(`doctor --expect fixture must reject 2.14.0: ${expectedVersionRun.error ?? `exit ${expectedVersionRun.status}: ${expectedVersionRun.stdout.trim()} ${expectedVersionRun.stderr.trim()}`}`);
+    }
+
+    const missingDeveloperCliRun = runDoctor('', [], {OPENCODE: path.join(doctorFixtureDirectory, 'missing-opencode')});
+    if (missingDeveloperCliRun.error || missingDeveloperCliRun.status !== 1 || !missingDeveloperCliRun.stdout.includes('fail developer CLIs: none found')) {
+      fail(`doctor missing-developer-CLI fixture must fail: ${missingDeveloperCliRun.error ?? `exit ${missingDeveloperCliRun.status}: ${missingDeveloperCliRun.stdout.trim()} ${missingDeveloperCliRun.stderr.trim()}`}`);
+    }
+  }
+} finally {
+  fs.rmSync(doctorFixtureDirectory, {recursive: true, force: true});
 }
 
 const watchDevScript = path.join(developerScriptDirectory, 'watch-dev.sh');
