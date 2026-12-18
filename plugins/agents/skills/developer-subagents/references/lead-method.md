@@ -6,19 +6,18 @@ updated: 2026-12-18
 
 # Lead method
 
-The judgment around the runner scripts, from about 60 developer runs on one project. The skill states the limits;
-this page explains how to apply them.
+The judgment around the runner scripts. The skill states the limits; this page explains how to apply them.
 
 ## Principles
 
 - **A green check proves nothing until you know it can fail.** A test that stubs the code under test, a gate that
-  ignores a return value and a stage never reached because an earlier one failed all gave green. Ask what would turn
+  ignores a return value and a stage never reached because an earlier one failed all show green. Ask what would turn
   the result red; prefer a failing test first.
-- **Evidence over summaries.** About one developer report in three was wrong or unverified: the tests could not run
-  (a tool missing from PATH), a commit came after a failed hook, a mutation proof was claimed but not run. Re-run the
+- **Evidence over summaries.** A developer report can be wrong: the tests could not run (a tool missing from PATH), a
+  commit came after a failed hook, a mutation proof was claimed but not run. Re-run the
   decisive command yourself and read exit codes and counts.
 - **Developers never decide the product.** Put ownership boundaries in the brief. A developer that stops at one ("this
-  is a bug in data/, I did not edit it") is right; such reports found three real defects.
+  is a bug in data/, I did not edit it") is right, and its report often names a real defect.
 - **Say what you did not verify**, to the owner, in the PR.
 
 ## Plan the steps
@@ -39,10 +38,10 @@ this page explains how to apply them.
 - `scripts/hard-stop.sh <worktree> <HH:MM>` stops the developer working in that worktree, and its child processes, at
   the deadline unless it commits or exits first.
 - Check CPU with `ps` for runs that loop on long scripts, and time-box exploratory work in the brief.
-- A run in its last verification may get ten more minutes once. After that, stop it, verify the worktree yourself and
-  commit what stands, saying so in the commit and the PR.
-- Stop by PID only. `pkill -f <pattern>` matched the lead's own shell twice, and waiting on `pgrep -f "<pattern>"` in
-  the same command line matches itself and never ends.
+- When the deadline you gave `hard-stop.sh` passes during the run's last verification, extend it once by ten minutes.
+  After that, stop it, verify the worktree yourself and commit what stands, saying so in the commit and the PR.
+- Stop by PID only: `pkill -f <pattern>` can match the lead's own shell, and waiting on `pgrep -f "<pattern>"` in the
+  same command line matches itself and never ends.
 - Killing the `opencode run` client does not stop its session: a background service keeps editing, testing and
   committing. Interrupt it with `opencode api POST /api/session/<id>/interrupt` (ids from `opencode session list`).
 - Stop agy by the PID of its `agy --print` process for that worktree, never a bare `agy` (the owner's own session).
@@ -56,14 +55,14 @@ this page explains how to apply them.
    Each removal is a rename with the same assertion, or leaves with its retired file.
 3. Run the decisive command and the red list yourself, then the project's own check.
 4. Read the diff where a script flagged something, and look for the recurring faults the skill lists.
-5. For UI, build it, take a screenshot and look at it: two bugs no test caught were found this way.
+5. For UI, build it, take a screenshot and look at it: layout and paint bugs pass every test.
 6. Measure timing yourself on a quiet machine, before and after; say plainly when there is no saving.
 
 ## A session
 
-1. Read the handoff, worktrees, open PRs, running processes and free memory.
+1. Read the open issues and PRs, your notes from the last session, the worktrees, running processes and free memory.
 2. Run the real checks on a clean worktree and save the red list.
 3. Brief, start the developers, start the watchdog.
 4. On COMMIT verify; on EXIT decide the next step; on STALL, LOOP or FORBIDDEN look, then stop by PID if it drifts.
 5. Before you stop: push what can be pushed, back up the rest, remove worktrees and scratch, stop your own watchers,
-   update the issues and the handoff, and add each step to the scoreboard.
+   update the issues and your notes, and record each step as the skill's "Which developer" section says.

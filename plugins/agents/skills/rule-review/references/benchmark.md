@@ -42,7 +42,8 @@ One run of each reviewer on one change (cg-map PR #856 before its review fixes, 
 
 One change and one run each, so read these as signs, not rates: two runs of the same reviewer found different issues.
 
-- The reviewers found different issues: each found some the others missed, and together they found 9 of 14. Run rule
+- The reviewers found different issues: each found some the others missed. The first three together found 9 of 14;
+  with the design questions run, 11. Run rule
   reviewers and the whole-change review together; neither replaces the other.
 - The model decides the noise: Junie Lite returned 62 other findings, Sonnet 15 on the same lists. Verify every finding
   before it goes to a developer.
