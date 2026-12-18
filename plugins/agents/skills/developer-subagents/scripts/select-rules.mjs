@@ -67,16 +67,29 @@ const argumentOffset = rulesOnly ? 1 : 0;
 const selectorArguments = commandArguments.slice(argumentOffset);
 const separatorIndex = selectorArguments.indexOf('--');
 const pathArguments = selectorArguments[0] === '--paths';
-const misplacedPathsFlag = selectorArguments.slice(1).includes('--paths');
-const skillsBeforeSeparatorWithoutPaths = !pathArguments && separatorIndex > 0;
-if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths) {
-  process.stderr.write('usage: select-rules.mjs [--rules-only] [--paths <path>... --] [<skill>...]\n');
+const pathsFromArguments = selectorArguments[0] === '--paths-from';
+const pathSelectionArguments = pathArguments || pathsFromArguments;
+const misplacedPathsFlag = selectorArguments.slice(1).some(argument => argument === '--paths' || argument === '--paths-from');
+const skillsBeforeSeparatorWithoutPaths = !pathSelectionArguments && separatorIndex > 0;
+const invalidPathsFromArguments = pathsFromArguments && (
+  !selectorArguments[1] || selectorArguments[1] === '--' ||
+  (separatorIndex >= 0 && separatorIndex !== 2) ||
+  (separatorIndex < 0 && selectorArguments.length !== 2)
+);
+if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths || invalidPathsFromArguments) {
+  process.stderr.write('usage: select-rules.mjs [--rules-only] [--paths <path>... -- | --paths-from <file> [-- <skill>...]] [<skill>...]\n');
   process.exit(2);
 }
-const requestedPaths = pathArguments
-  ? selectorArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex).map(requestedPath => requestedPath.replace(/^\.\//, ''))
-  : [];
-const requestedSkills = pathArguments
+const pathFileContents = pathsFromArguments ? fs.readFileSync(selectorArguments[1], 'utf8') : '';
+const pathFileDelimiter = pathFileContents.includes('\0') ? '\0' : /\r?\n/;
+const pathsFromFile = pathsFromArguments ? pathFileContents.split(pathFileDelimiter).filter(Boolean) : [];
+const requestedPathValues = pathsFromArguments
+  ? pathsFromFile
+  : pathArguments
+    ? selectorArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex)
+    : [];
+const requestedPaths = requestedPathValues.map(requestedPath => requestedPath.replace(/^\.\//, ''));
+const requestedSkills = pathSelectionArguments
   ? (separatorIndex < 0 ? [] : selectorArguments.slice(separatorIndex + 1))
   : (separatorIndex < 0 ? selectorArguments : selectorArguments.slice(separatorIndex + 1));
 const pathSelectedSkills = [];

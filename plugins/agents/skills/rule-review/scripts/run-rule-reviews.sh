@@ -6,6 +6,18 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 
+reviewer_limit=${REVIEWER_LIMIT:-4}
+case "$reviewer_limit" in
+  ''|*[!0-9]*)
+    printf 'REVIEWER_LIMIT must be a positive integer: %s\n' "$reviewer_limit" >&2
+    exit 2
+    ;;
+esac
+if [ "$reviewer_limit" -le 0 ]; then
+  printf 'REVIEWER_LIMIT must be a positive integer: %s\n' "$reviewer_limit" >&2
+  exit 2
+fi
+
 worktree=$1
 base=$2
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 1
@@ -20,6 +32,10 @@ fi
 worktree=$(cd "$worktree" && pwd) || exit 1
 if ! git -C "$worktree" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   printf 'Not a git worktree: %s\n' "$worktree" >&2
+  exit 1
+fi
+if ! command -v junie >/dev/null 2>&1; then
+  printf 'junie not found\n' >&2
   exit 1
 fi
 
@@ -49,45 +65,67 @@ while ! mkdir "$run_directory" 2>/dev/null; do
   run_directory="$log_root/rule-review-$timestamp-$suffix"
 done
 
-if ! git -C "$worktree" status --porcelain > "$run_directory/status.before"; then
-  printf 'Cannot read git status in %s\n' "$worktree" >&2
+record_worktree_state() {
+  state_suffix=$1
+  if ! git -C "$worktree" rev-parse HEAD > "$run_directory/head.$state_suffix"; then
+    printf 'Cannot read HEAD in %s\n' "$worktree" >&2
+    return 1
+  fi
+  if ! git -C "$worktree" status --porcelain --ignored > "$run_directory/status.$state_suffix"; then
+    printf 'Cannot read git status in %s\n' "$worktree" >&2
+    return 1
+  fi
+  diff_path="$run_directory/.diff-head.$state_suffix"
+  if ! git -C "$worktree" diff --binary HEAD > "$diff_path"; then
+    printf 'Cannot diff HEAD in %s\n' "$worktree" >&2
+    return 1
+  fi
+  if ! cksum < "$diff_path" > "$run_directory/diff-head.$state_suffix"; then
+    rm -f "$diff_path"
+    printf 'Cannot checksum git diff in %s\n' "$worktree" >&2
+    return 1
+  fi
+  rm -f "$diff_path"
+}
+
+if ! record_worktree_state before; then
   exit 1
 fi
 if ! git -C "$worktree" diff "$base...HEAD" > "$run_directory/review.diff"; then
   printf 'Cannot diff %s...HEAD in %s\n' "$base" "$worktree" >&2
   exit 1
 fi
-if ! git -C "$worktree" diff --name-only "$base...HEAD" > "$run_directory/changed.txt"; then
+if ! git -C "$worktree" -c core.quotePath=false diff --name-only -z "$base...HEAD" > "$run_directory/changed.txt"; then
   printf 'Cannot list changed paths for %s...HEAD in %s\n' "$base" "$worktree" >&2
   exit 1
 fi
 
-verify_worktree_status() {
-  if ! git -C "$worktree" status --porcelain > "$run_directory/status.after"; then
+verify_worktree_state() {
+  if ! record_worktree_state after; then
     printf 'WARNING: cannot verify rule reviewers left the worktree unchanged (RR-1)\n' >&2
     return 1
   fi
-  if cmp -s "$run_directory/status.before" "$run_directory/status.after"; then
-    return 0
+  if ! cmp -s "$run_directory/head.before" "$run_directory/head.after" ||
+      ! cmp -s "$run_directory/status.before" "$run_directory/status.after" ||
+      ! cmp -s "$run_directory/diff-head.before" "$run_directory/diff-head.after"; then
+    printf 'WARNING: a rule reviewer changed the worktree (RR-1); state differences follow:\n' >&2
+    for state_name in head status diff-head; do
+      diff -u "$run_directory/$state_name.before" "$run_directory/$state_name.after" >&2 || :
+    done
+    return 1
   fi
-  printf 'WARNING: a rule reviewer changed the worktree (RR-1); status difference follows:\n' >&2
-  diff -u "$run_directory/status.before" "$run_directory/status.after" >&2 || :
-  return 1
+  return 0
 }
 
 if [ ! -s "$run_directory/changed.txt" ]; then
   printf 'No changed paths between %s and HEAD.\n' "$base"
-  if ! verify_worktree_status; then
+  if ! verify_worktree_state; then
     exit 3
   fi
   exit 0
 fi
 
-set --
-while IFS= read -r changed_path; do
-  set -- "$@" "$changed_path"
-done < "$run_directory/changed.txt"
-if ! selection_output=$(cd "$worktree" && node "$select_rules_script" --paths "$@" -- 2>&1 >/dev/null); then
+if ! selection_output=$(cd "$worktree" && node "$select_rules_script" --paths-from "$run_directory/changed.txt" -- 2>&1 >/dev/null); then
   printf '%s\n' "$selection_output" >&2
   exit 1
 fi
@@ -102,18 +140,6 @@ esac
 
 printf '%s\n' "$selected_skills" | tr ' ' '\n' | sed '/^$/d' > "$run_directory/reviewers.txt"
 printf 'project\n' >> "$run_directory/reviewers.txt"
-
-reviewer_limit=${REVIEWER_LIMIT:-4}
-case "$reviewer_limit" in
-  ''|*[!0-9]*)
-    printf 'REVIEWER_LIMIT must be a positive integer: %s\n' "$reviewer_limit" >&2
-    exit 2
-    ;;
-esac
-if [ "$reviewer_limit" -le 0 ]; then
-  printf 'REVIEWER_LIMIT must be a positive integer: %s\n' "$reviewer_limit" >&2
-  exit 2
-fi
 
 sed '1,/^---$/d' "$rule_review_skill" > "$run_directory/rule-review-body.md" || exit 1
 pending_pids=
@@ -134,10 +160,12 @@ while IFS= read -r reviewer; do
   fi
 
   task="Review the change in $run_directory/review.diff (changed files in $run_directory/changed.txt) against your rule list. Write the findings to $run_directory/$reviewer.findings.json as the rule-review skill describes."
+  # --model junie-lite is the smallest model, because reviewers run in parallel.
   junie --skip-update-check --model junie-lite --ide-guidelines "$rules_file" \
     --project "$worktree" --task "$task" > "$run_directory/$reviewer.log" 2>&1 &
   pending_pids="$pending_pids $!"
   pending_count=$((pending_count + 1))
+  # shortcut: waits for a whole batch, not a free slot; a sliding window would finish sooner when one reviewer is slow.
   if [ "$pending_count" -ge "$reviewer_limit" ]; then
     for reviewer_pid in $pending_pids; do
       wait "$reviewer_pid" || :
@@ -195,7 +223,7 @@ if (hasErrors) process.exitCode = 1;
 NODE
 merge_status=$?
 
-if ! verify_worktree_status; then
+if ! verify_worktree_state; then
   exit 3
 fi
 exit "$merge_status"
