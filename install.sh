@@ -9,7 +9,7 @@
 #   --codex-agents   only install the Codex compliance_reviewer agent into ${CODEX_HOME:-~/.codex}/agents
 #                    (personal, every project); skips everything else
 #
-# Copies skills to DIR/.agents/skills/<name>/SKILL.md and docs to DIR/.agents/docs/. Safe to re-run; overwrites only files it owns.
+# Copies skills and their references to DIR/.agents/skills/, plus the docs index to DIR/.agents/docs/. Safe to re-run; overwrites only files it owns.
 
 set -euo pipefail
 
@@ -48,7 +48,7 @@ for skill_dir in "${PLUGIN_DIR}"/skills/*/; do
   echo "  [skill] ${name} -> ${dest}/SKILL.md"
 done
 
-# Docs are linked from skills as ../../docs/<file>, which resolves to .agents/docs/<file> here.
+# Reference files are copied with each skill above; preserve the human docs index separately.
 mkdir -p "${TARGET_DIR}/.agents/docs"
 cp -R "${PLUGIN_DIR}/docs/." "${TARGET_DIR}/.agents/docs/"
 echo "  [docs]  -> ${TARGET_DIR}/.agents/docs"
@@ -66,7 +66,8 @@ for (const g of config.guidelines) {
   if (!g.paths?.length) continue;
   if ((g.requires ?? []).some(f => !fs.existsSync(path.join(out, '../..', f)))) continue;
   const body = fs.readFileSync(path.join(plugin, 'skills', g.skill, 'SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '')
-    .replace(/\]\(\.\.\/\.\.\/docs\//g, '](../../.agents/docs/'); // rules live in .claude/rules/
+    .replace(/\]\(references\/([^\s)]+)\)/g, (_, reference) => `](../../.agents/skills/${g.skill}/references/${reference})`)
+    .replace(/\]\(\.\.\/([a-z0-9-]+)\/references\/([^\s)]+)\)/g, (_, skill, reference) => `](../../.agents/skills/${skill}/references/${reference})`); // rules live in .claude/rules/
   const rule = ['---', 'paths:', ...g.paths.map(p => `  - "${p}"`), '---',
     `<!-- Installed from ivanov-gv/agents skills/${g.skill}. Re-run install.sh --claude-rules to update. -->`, body.trimStart()].join('\n');
   const file = path.join(out, `agents-${g.skill}.md`);

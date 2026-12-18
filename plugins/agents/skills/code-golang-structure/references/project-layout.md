@@ -1,6 +1,6 @@
 ---
 summary: Reference layout of a Go service - directories, file names, and how a request flows through the layers.
-rules: ../../skills/code-golang-structure/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

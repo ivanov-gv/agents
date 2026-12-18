@@ -1,6 +1,6 @@
 ---
 summary: Why steps read only job-scoped env vars instead of secrets/vars directly, with a GitHub Actions example.
-rules: ../../skills/cicd-general/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-01
 ---
 

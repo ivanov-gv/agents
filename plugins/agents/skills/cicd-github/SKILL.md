@@ -6,10 +6,10 @@ description: GitHub Actions specifics for workflows in .github/workflows and com
 # GitHub Actions rules
 
 These add GitHub specifics to `cicd-general`, which also applies. Examples and background:
-[example workflow](../../docs/cicd/github-example-workflow.md),
-[outputs in test-run pairs](../../docs/cicd/github-test-run-outputs.md), [env blocks](../../docs/cicd/env-blocks.md),
-[local testing](../../docs/cicd/github-local-testing.md), [CI vs CD with GHCR](../../docs/cicd/ci-vs-cd.md#example-github--ghcr--google-cloud),
-[monorepo pipelines](../../docs/cicd/github-monorepo.md).
+[example workflow](references/github-example-workflow.md),
+[outputs in test-run pairs](references/github-test-run-outputs.md), [env blocks](../cicd-general/references/env-blocks.md),
+[local testing](references/github-local-testing.md), [CI vs CD with GHCR](../cicd-general/references/ci-vs-cd.md#example-github--ghcr--google-cloud),
+[monorepo pipelines](references/github-monorepo.md).
 
 ## Every workflow
 
@@ -35,11 +35,11 @@ These add GitHub specifics to `cicd-general`, which also applies. Examples and b
 - An anchored `env:` cannot read `needs.<job>.outputs` from the right twin: the test-run job would read the
   production job's output. Duplicate the `env:` block instead: pair each downstream job with its matching upstream
   sibling directly, copy the `env:` section, and keep the steps anchor. Details:
-  [outputs in test-run pairs](../../docs/cicd/github-test-run-outputs.md).
+  [outputs in test-run pairs](references/github-test-run-outputs.md).
 
 - When a platform step cannot be pointed at a test target, such as `actions/deploy-pages`, ask the owner. A dummy twin
   that logs what production would do is an allowed exception once the owner approves it. Record it in a workflow comment
-  with when to revisit it. Details: [test-run model](../../docs/cicd/test-run-model.md#when-a-step-has-no-test-destination).
+  with when to revisit it. Details: [test-run model](../cicd-general/references/test-run-model.md#when-a-step-has-no-test-destination).
 
 ## Monorepos and required checks
 
@@ -53,7 +53,7 @@ These add GitHub specifics to `cicd-general`, which also applies. Examples and b
    CD, put the group on the job that publishes.
 5. A change to `.github/**` must pass a test run locally and on GitHub. Enforce the GitHub run with a PR-only check.
 
-Details and examples: [monorepo pipelines](../../docs/cicd/github-monorepo.md).
+Details and examples: [monorepo pipelines](references/github-monorepo.md).
 
 ## Actions
 
@@ -78,7 +78,7 @@ Details and examples: [monorepo pipelines](../../docs/cicd/github-monorepo.md).
    target. Nothing else catches a missing target: `act` only lints the workflows it is pointed at.
 3. Lint all workflows with `rhysd/actionlint` in the PR checks workflow (`ci-pr-checks`).
 
-Examples: [local testing and linting](../../docs/cicd/github-local-testing.md).
+Examples: [local testing and linting](references/github-local-testing.md).
 
 ## Registries
 
@@ -89,7 +89,7 @@ Examples: [local testing and linting](../../docs/cicd/github-local-testing.md).
   commit label without pulling it (`docker buildx imagetools inspect --format '{{json .Image}}'`), then pull by commit.
 - CD workflows are triggered by `release` or `workflow_dispatch` events.
 - Non-image artifacts are packaged as OCI images in GHCR. Details:
-  [CI vs CD](../../docs/cicd/ci-vs-cd.md#static-site-as-an-oci-artifact--worked-example).
+  [CI vs CD](../cicd-general/references/ci-vs-cd.md#static-site-as-an-oci-artifact--worked-example).
 
 ## Acknowledgement exception
 

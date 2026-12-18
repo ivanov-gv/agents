@@ -1,6 +1,6 @@
 ---
 summary: How every GitHub workflow gets a Makefile target that runs it locally with nektos/act, and how workflows are linted with actionlint.
-rules: ../../skills/cicd-github/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-04
 ---
 

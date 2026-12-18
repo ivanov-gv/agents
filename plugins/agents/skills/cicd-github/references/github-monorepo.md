@@ -1,13 +1,13 @@
 ---
 summary: One top-level workflow calling one workflow per folder, with diff-based selection and one required check.
-rules: ../../skills/cicd-github/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-04
 ---
 
 # Monorepo pipelines on GitHub Actions
 
 Treat each top-level folder as a project with its own workflow, called from one top-level workflow. Taken from
-`ivanov-gv/cg-map`. Background: [test-run model](test-run-model.md).
+`ivanov-gv/cg-map`. Background: [test-run model](../../cicd-general/references/test-run-model.md).
 
 ```text
 CI: read-only permissions

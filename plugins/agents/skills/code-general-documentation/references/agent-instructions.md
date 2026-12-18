@@ -1,6 +1,6 @@
 ---
 summary: How Claude Code and Codex load repository instructions, and how to split knowledge, rules and procedures so agents get the right context.
-rules: ../../skills/code-general-documentation/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

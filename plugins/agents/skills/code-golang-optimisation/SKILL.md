@@ -6,7 +6,7 @@ description: Optimisation guidelines specific for Golang code. Read before refac
 # Go optimisation
 
 Start from the defaults every Go change already follows: GO-CONV-14 to GO-CONV-19 in `code-golang-conventions`, with
-their reasons in [efficient defaults](../../docs/golang/efficient-defaults.md). Check the code against them first; a
+their reasons in [efficient defaults](../code-golang-conventions/references/efficient-defaults.md). Check the code against them first; a
 missing default is the cheapest fix. Everything below changes code for measured speed, so it follows the workflow in
 `code-general-optimisation`: a benchmark before and after.
 
@@ -15,7 +15,7 @@ Main concerns: execution time and memory used.
 ## Find the cost
 
 - CPU and heap profiles: `go test -bench . -benchmem -cpuprofile cpu.out -memprofile mem.out`, then `go tool pprof`.
-- What escapes to the heap and why it costs: [efficient defaults](../../docs/golang/efficient-defaults.md#why-allocations-matter).
+- What escapes to the heap and why it costs: [efficient defaults](../code-golang-conventions/references/efficient-defaults.md#why-allocations-matter).
 - Allocations per operation: `-benchmem`, or `testing.AllocsPerRun` in a test that guards a hot path.
 
 ## Reduce the cost

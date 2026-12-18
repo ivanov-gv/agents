@@ -148,12 +148,18 @@ for (const key of ['name', 'description', 'developer_instructions']) if (!new Re
 if (!reviewerToml.includes('compliance-review skill')) fail('codex/agents/compliance-reviewer.toml: must use the compliance-review skill');
 if (!skills.includes('compliance-review')) fail('skills/compliance-review is missing');
 
-// Docs: every doc is indexed, names its rules skill, and every relative link in skills/docs resolves.
+// Docs and skill references: every file is indexed, names its rules skill, and every relative link resolves.
 const walk = dir => fs.readdirSync(dir, {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const docsDir = path.join(plugin, 'docs');
-const docs = walk(docsDir).filter(f => f.endsWith('.md') && path.basename(f) !== 'README.md').map(f => path.relative(docsDir, f));
+const skillsDir = path.join(plugin, 'skills');
+const docs = walk(docsDir).filter(f => f.endsWith('.md') && path.basename(f) !== 'README.md');
+const references = skills.flatMap(skill => {
+  const referenceDir = path.join(skillsDir, skill, 'references');
+  return fs.existsSync(referenceDir) ? walk(referenceDir).filter(f => f.endsWith('.md')) : [];
+});
+const documentationFiles = [...docs, ...references];
 const markdownDocs = walk(docsDir).filter(f => f.endsWith('.md')).map(f => path.relative(docsDir, f));
-const skillDocs = walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.md') && path.basename(f) !== 'SKILL.md').map(f => path.relative(plugin, f));
+const skillDocs = walk(skillsDir).filter(f => f.endsWith('.md') && path.basename(f) !== 'SKILL.md').map(f => path.relative(plugin, f));
 const skillTexts = Object.fromEntries(skills.map(skill => [skill, read(`plugins/agents/skills/${skill}/SKILL.md`)]));
 const docTexts = Object.fromEntries([
   ...markdownDocs.map(doc => [`plugins/agents/docs/${doc}`, fs.readFileSync(path.join(docsDir, doc), 'utf8')]),
@@ -563,15 +569,17 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 }
 
 const docsIndex = fs.readFileSync(path.join(docsDir, 'README.md'), 'utf8');
-for (const doc of docs) {
-  if (!docsIndex.includes(`](${doc})`)) fail(`docs/README.md: does not index ${doc}`);
-  const fm = fs.readFileSync(path.join(docsDir, doc), 'utf8').match(/^---\n([\s\S]*?)\n---\n/);
-  if (!fm || !/^summary: \S/m.test(fm[1]) || !/^rules: \S/m.test(fm[1]) || !/^updated: \d{4}-\d{2}-\d{2}$/m.test(fm[1])) fail(`docs/${doc}: frontmatter needs summary, rules and updated`);
+for (const doc of documentationFiles) {
+  const docPath = path.relative(plugin, doc);
+  const indexPath = path.relative(docsDir, doc);
+  if (!docsIndex.includes(`](${indexPath})`)) fail(`docs/README.md: does not index ${docPath}`);
+  const fm = fs.readFileSync(doc, 'utf8').match(/^---\n([\s\S]*?)\n---\n/);
+  if (!fm || !/^summary: \S/m.test(fm[1]) || !/^rules: \S/m.test(fm[1]) || !/^updated: \d{4}-\d{2}-\d{2}$/m.test(fm[1])) fail(`${docPath}: frontmatter needs summary, rules and updated`);
   const rules = fm?.[1].match(/^rules: (.+)$/m)?.[1];
-  if (rules && !fs.existsSync(path.resolve(docsDir, path.dirname(doc), rules))) fail(`docs/${doc}: rules points to missing ${rules}`);
+  if (rules && !fs.existsSync(path.resolve(path.dirname(doc), rules))) fail(`${docPath}: rules points to missing ${rules}`);
 }
 const slug = h => h.toLowerCase().trim().replace(/[^\w\- ]/g, '').replace(/ /g, '-');
-for (const file of [...walk(path.join(plugin, 'skills')), ...walk(docsDir)].filter(f => f.endsWith('.md'))) {
+for (const file of [...walk(skillsDir), ...walk(docsDir)].filter(f => f.endsWith('.md'))) {
   const text = fs.readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
   for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^[a-z]+:/i.test(m[1])) continue;
@@ -582,8 +590,14 @@ for (const file of [...walk(path.join(plugin, 'skills')), ...walk(docsDir)].filt
     if (anchor && !fs.readFileSync(abs, 'utf8').split('\n').some(l => /^#+ /.test(l) && slug(l.replace(/^#+ /, '')) === anchor)) fail(`${rel}: missing anchor #${anchor} in ${target}`);
   }
 }
-const linkedDocs = new Set(walk(path.join(plugin, 'skills')).flatMap(f => [...fs.readFileSync(f, 'utf8').matchAll(/\]\(\.\.\/\.\.\/docs\/([^)#]+)/g)].map(m => m[1])));
-for (const doc of docs) if (!linkedDocs.has(doc) && !docs.some(d => fs.readFileSync(path.join(docsDir, d), 'utf8').includes(path.basename(doc)) && d !== doc)) fail(`docs/${doc}: not linked from any skill or doc`);
+const linkedDocs = new Set(walk(skillsDir).flatMap(file => [...fs.readFileSync(file, 'utf8').matchAll(/\]\(([^)\s]+)\)/g)]
+  .filter(match => !/^[a-z]+:/i.test(match[1]))
+  .map(match => path.resolve(path.dirname(file), match[1].split('#')[0]))));
+for (const doc of documentationFiles) {
+  const docPath = path.relative(plugin, doc);
+  const mentionedInAnotherDoc = documentationFiles.some(otherDoc => otherDoc !== doc && fs.readFileSync(otherDoc, 'utf8').includes(path.basename(doc)));
+  if (!linkedDocs.has(doc) && !mentionedInAnotherDoc) fail(`${docPath}: not linked from any skill or doc`);
+}
 
 for (const doc of ['AGENTS.md', 'README.md']) {
   const text = read(doc);
