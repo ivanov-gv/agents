@@ -29,10 +29,11 @@ fast first pass that needs three rounds loses.
 ## How to run
 
 The runners in [scripts/](scripts/) give the developer [developer-rules.md](developer-rules.md) plus the `## Rules` of
-each skill in `SKILLS="code-general code-golang-errors ..."` ([select-rules.mjs](scripts/select-rules.mjs)), log to
-`$AGENTS_LOG_DIR/<log-name>.log` (default `~/.agents/logs`, never inside the worktree: a developer reads its own log
-and loops) and print the exit status, duration and result. Set `SKILLS` on every run: the rules reach the developer
-whether or not it loads the skills.
+the skills that `RULE_PATHS="<paths the step touches>"` selects by their globs and of those named in `SKILLS`
+([select-rules.mjs](scripts/select-rules.mjs)), and name them in the task. Set one of them on every run: the rules then
+reach the developer whether or not it loads skills. Runners commit as `AGENTS_AUTHOR_ENV` (default
+`~/.agents/author.env`) and log to `$AGENTS_LOG_DIR/<log-name>.log` (default `~/.agents/logs`; never inside the
+worktree: a developer reads its own log and loops).
 
 - opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path,
   often `~/.opencode/bin/opencode`). Review round: `opencode run --auto --session <id> --model <model> "<notes>"`,
@@ -44,8 +45,7 @@ whether or not it loads the skills.
   directory, not the worktree.
 - Junie: `scripts/run-junie.sh [--resume] <worktree> <log-name> "<task>"`; for a review round say "one new commit on
   top; do not amend". Resume takes the worktree's newest indexed session; it requires `jq`.
-- One worktree per task. Several opencode runs can run in parallel; the models are remote, but the checks they run use
-  local CPU and memory.
+- One worktree per task. Parallel runs share local CPU and memory through the checks they run.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
   never a shell `timeout` (it kills the run).
 
@@ -111,8 +111,7 @@ limits.
 
 ## Run setup
 
-- Export the commit identity the project requires (author, co-author) before starting a developer: its commits
-  inherit the environment, and a later re-author is easy to forget.
+- Put the project's commit identity in the runners' author file; trailers such as a co-author go in the brief.
 - Developers often cannot reach private package registries: run installs and pin bumps yourself, then tell the
   developer they are done.
 

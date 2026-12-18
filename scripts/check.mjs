@@ -236,6 +236,23 @@ for (const fixture of ruleFixtures) {
 
 const selectRulesScript = path.join(plugin, 'skills/developer-subagents/scripts/select-rules.mjs');
 const developerRules = read('plugins/agents/skills/developer-subagents/developer-rules.md');
+const selectRulesFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-select-rules-fixtures-'));
+const projectWithoutGoModule = path.join(selectRulesFixtureDirectory, 'without-go-module');
+const projectWithGoModule = path.join(selectRulesFixtureDirectory, 'with-go-module');
+fs.mkdirSync(projectWithoutGoModule);
+fs.mkdirSync(projectWithGoModule);
+fs.writeFileSync(path.join(projectWithGoModule, 'go.mod'), 'module fixture\n');
+const wildcardPluginDirectory = path.join(selectRulesFixtureDirectory, 'wildcard-plugin');
+const wildcardSkillsDirectory = path.join(wildcardPluginDirectory, 'skills');
+const wildcardScriptDirectory = path.join(wildcardSkillsDirectory, 'developer-subagents', 'scripts');
+const wildcardCodeSkillDirectory = path.join(wildcardSkillsDirectory, 'code-general');
+fs.mkdirSync(wildcardScriptDirectory, {recursive: true});
+fs.mkdirSync(wildcardCodeSkillDirectory, {recursive: true});
+fs.copyFileSync(selectRulesScript, path.join(wildcardScriptDirectory, 'select-rules.mjs'));
+fs.copyFileSync(path.join(plugin, 'skills/developer-subagents/developer-rules.md'), path.join(wildcardSkillsDirectory, 'developer-subagents/developer-rules.md'));
+fs.copyFileSync(path.join(plugin, 'skills/code-general/SKILL.md'), path.join(wildcardCodeSkillDirectory, 'SKILL.md'));
+fs.writeFileSync(path.join(wildcardPluginDirectory, 'guidelines.json'), JSON.stringify({guidelines: [{skill: 'code-general', paths: ['src/main?.js']}]}));
+const wildcardSelectorScript = path.join(wildcardScriptDirectory, 'select-rules.mjs');
 const selectRulesFixtures = [
   {
     name: 'selected skills',
@@ -273,20 +290,129 @@ const selectRulesFixtures = [
     check: result => result.stdout === '' && result.stderr.includes(`Known skills: ${skills.join(', ')}`) ? '' : 'must list known skills to stderr and print nothing to stdout',
   },
   {
+    name: '--paths after a named skill',
+    args: ['code-general', '--paths', 'README.md'],
+    status: 2,
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+      ? '' : 'must print usage to stderr and exit 2',
+  },
+  {
+    name: 'arguments before -- without --paths',
+    args: ['code-general', '--', 'cicd-github'],
+    status: 2,
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+      ? '' : 'must print usage to stderr and exit 2',
+  },
+  {
     name: 'no skills',
     args: [],
     status: 0,
     check: result => result.stdout === developerRules ? '' : 'must print only developer-rules.md',
   },
+  {
+    name: 'Go source path selects scoped skills in guideline order',
+    args: ['--paths', 'internal/stops/service.go'],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => {
+      const expectedSkills = 'code-general code-golang-conventions code-golang-errors code-golang-structure';
+      if (result.stderr !== `select-rules: ${expectedSkills}\n`) return `stderr must report ${expectedSkills}`;
+      if (!result.stdout.includes('**GO-STR-1**')) return 'output must include code-golang-structure rules';
+      return '';
+    },
+  },
+  {
+    name: 'Go test path does not select gated skills without go.mod',
+    args: ['--paths', 'internal/stops/service_test.go'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure\n'
+      ? '' : 'must omit code-golang-testing when go.mod is absent',
+  },
+  {
+    name: 'Go test path selects gated skills with go.mod',
+    args: ['--paths', 'internal/stops/service_test.go'],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
+      ? '' : 'must select code-golang-testing when go.mod exists',
+  },
+  {
+    name: 'root README path precedes explicitly named skill',
+    args: ['--paths', 'README.md', '--', 'code-general'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general-documentation code-general\n'
+      ? '' : 'must select matching guidelines before explicitly named skills',
+  },
+  {
+    name: 'leading ./ workflow path selects scoped skills',
+    args: ['--paths', './.github/workflows/x.yml'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: cicd-github cicd-general\n'
+      ? '' : 'must strip leading ./ before matching guideline paths',
+  },
+  {
+    name: 'unmatched path with no skills prints only developer rules',
+    args: ['--paths', 'internal/stops/unknown.txt'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stdout === developerRules && result.stderr === 'select-rules: \n'
+      ? '' : 'must print only developer rules and report an empty selection',
+  },
+  {
+    name: 'question wildcard matches one character',
+    script: wildcardSelectorScript,
+    args: ['--paths', 'src/main1.js'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general\n' && result.stdout.includes('**GEN-1**')
+      ? '' : 'must match exactly one character with ?',
+  },
+  {
+    name: 'question wildcard does not match multiple characters',
+    script: wildcardSelectorScript,
+    args: ['--paths', 'src/main10.js'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stdout === developerRules && result.stderr === 'select-rules: \n'
+      ? '' : '? must match exactly one character',
+  },
 ];
-for (const fixture of selectRulesFixtures) {
-  const result = spawnSync(process.execPath, [selectRulesScript, ...fixture.args], {encoding: 'utf8'});
-  if (result.error || result.status !== fixture.status) {
-    fail(`select-rules fixture "${fixture.name}" failed: ${result.error ?? `exit ${result.status}, expected ${fixture.status}`}`);
-    continue;
+try {
+  for (const fixture of selectRulesFixtures) {
+    const fixtureScript = fixture.script ?? selectRulesScript;
+    const result = spawnSync(process.execPath, [fixtureScript, ...fixture.args], {encoding: 'utf8', cwd: fixture.cwd});
+    if (result.error || result.status !== fixture.status) {
+      fail(`select-rules fixture "${fixture.name}" failed: ${result.error ?? `exit ${result.status}, expected ${fixture.status}`}`);
+      continue;
+    }
+    const problem = fixture.check(result);
+    if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
   }
-  const problem = fixture.check(result);
-  if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
+
+  const warningScriptDirectory = path.join(selectRulesFixtureDirectory, 'warning-script');
+  fs.mkdirSync(warningScriptDirectory);
+  fs.writeFileSync(path.join(warningScriptDirectory, 'select-rules.mjs'), [
+    "process.stderr.write('Warning: before selection\\n');",
+    "process.stderr.write('select-rules: code-general\\n');",
+    "process.stderr.write('Warning: after selection\\n');",
+    "process.stdout.write('fixture rules\\n');",
+  ].join('\n'));
+  const warningRulesFile = path.join(selectRulesFixtureDirectory, 'warning-rules.md');
+  const runnerSetupScript = path.join(plugin, 'skills/developer-subagents/scripts/runner-setup.sh');
+  const warningRun = spawnSync('dash', [
+    '-c', '. "$1"; script_dir=$2; task=$3; select_rules "$4" || exit; printf "%s\\n" "$task"',
+    'fixture', runnerSetupScript, warningScriptDirectory, 'fixture task', warningRulesFile,
+  ], {encoding: 'utf8', env: {...process.env, RULE_PATHS: '', SKILLS: ''}});
+  if (warningRun.error || warningRun.status !== 0 || warningRun.stderr !== '' ||
+      warningRun.stdout !== 'fixture task\nSkills for this step: code-general.\n' ||
+      fs.readFileSync(warningRulesFile, 'utf8') !== 'fixture rules\n') {
+    fail(`runner-setup fixture "selector stderr warnings" must use the last select-rules line without leaking warnings: ${warningRun.error ?? warningRun.stderr.trim()}`);
+  }
+} finally {
+  fs.rmSync(selectRulesFixtureDirectory, {recursive: true, force: true});
 }
 
 const runnerFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-runner-fixtures-'));
@@ -294,9 +420,11 @@ try {
   const worktree = path.join(runnerFixtureDirectory, 'worktree');
   const outsideGit = path.join(runnerFixtureDirectory, 'outside-git');
   const binDirectory = path.join(runnerFixtureDirectory, 'bin');
+  const homeDirectory = path.join(runnerFixtureDirectory, 'home');
   fs.mkdirSync(worktree);
   fs.mkdirSync(outsideGit);
   fs.mkdirSync(binDirectory);
+  fs.mkdirSync(homeDirectory);
   const gitInit = spawnSync('git', ['init', '--quiet', worktree], {encoding: 'utf8'});
   if (gitInit.error || gitInit.status !== 0) {
     fail(`runner fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
@@ -308,6 +436,10 @@ import {spawnSync} from 'node:child_process';
 
 const executable = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
+let task = '';
+if (executable === 'junie') task = args[args.indexOf('--task') + 1] ?? '';
+if (executable === 'claude' || executable === 'opencode') task = args[args.length - 1] ?? '';
+if (executable === 'agy') task = args[1] ?? '';
 if (executable === 'agy' && args[0] === 'usage') {
   process.stdout.write('Gemini usage: fixture\\n');
   process.exit(0);
@@ -332,7 +464,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, rules, geminiExists, gitStatus, gitStatusExit}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -341,30 +473,43 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
       fs.chmodSync(stubPath, 0o755);
     }
 
+    fs.writeFileSync(path.join(worktree, 'go.mod'), 'module fixture\n');
+    const addGoModule = spawnSync('git', ['-C', worktree, 'add', 'go.mod'], {encoding: 'utf8'});
+    const commitGoModule = spawnSync('git', ['-C', worktree, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'add go.mod'], {encoding: 'utf8'});
+    if (addGoModule.error || addGoModule.status !== 0 || commitGoModule.error || commitGoModule.status !== 0) {
+      fail(`runner fixtures could not commit go.mod: ${addGoModule.error ?? addGoModule.stderr ?? commitGoModule.error ?? commitGoModule.stderr}`);
+    }
+
     const runnerFixtures = [
-      {name: 'junie', script: 'run-junie.sh'},
-      {name: 'claude', script: 'run-claude.sh'},
-      {name: 'opencode', script: 'run-opencode.sh'},
-      {name: 'agy', script: 'run-agy.sh'},
+      {name: 'junie', script: 'run-junie.sh', model: 'junie-lite'},
+      {name: 'claude', script: 'run-claude.sh', model: 'claude-sonnet-5-5'},
+      {name: 'opencode', script: 'run-opencode.sh', model: 'fixture-model'},
+      {name: 'agy', script: 'run-agy.sh', model: 'gemini-4-carbon-medium'},
     ];
-    function runRunner(runner, runName, requestedSkills, requestedWorktree = worktree, stubExitStatus = 0) {
+    function runRunner(runner, runName, requestedSkills, requestedWorktree = worktree, stubExitStatus = 0, options = {}) {
       const capturePath = path.join(runnerFixtureDirectory, `${runName}.json`);
       const runnerPath = path.join(plugin, 'skills/developer-subagents/scripts', runner.script);
       const args = runner.name === 'opencode'
         ? [requestedWorktree, 'fixture-model', runName, 'fixture task']
         : [requestedWorktree, runName, 'fixture task'];
+      const environment = {
+        ...process.env,
+        AGENTS_LOG_DIR: 'logs',
+        HOME: homeDirectory,
+        OPENCODE: path.join(binDirectory, 'opencode'),
+        PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+        RULE_PATHS: options.rulePaths ?? '',
+        RUNNER_CAPTURE: capturePath,
+        SKILLS: requestedSkills,
+        STUB_EXIT_STATUS: String(stubExitStatus),
+      };
+      if (options.authorEnv === undefined) delete environment.AGENTS_AUTHOR_ENV;
+      else environment.AGENTS_AUTHOR_ENV = options.authorEnv;
+      if (options.authorEnv === undefined) delete environment.GIT_AUTHOR_NAME;
       const result = spawnSync(runnerPath, args, {
         cwd: runnerFixtureDirectory,
         encoding: 'utf8',
-        env: {
-          ...process.env,
-          AGENTS_LOG_DIR: 'logs',
-          OPENCODE: path.join(binDirectory, 'opencode'),
-          PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
-          RUNNER_CAPTURE: capturePath,
-          SKILLS: requestedSkills,
-          STUB_EXIT_STATUS: String(stubExitStatus),
-        },
+        env: environment,
       });
       let capture;
       if (fs.existsSync(capturePath)) capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
@@ -372,6 +517,7 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
     }
 
     const firstDeveloperRule = developerRules.split('\n')[0];
+    const expectedPluginVersion = json('plugins/agents/.claude-plugin/plugin.json').version;
     for (const runner of runnerFixtures) {
       const runName = `selected-${runner.name}`;
       const run = runRunner(runner, runName, 'code-general');
@@ -384,6 +530,10 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
           fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
         }
+        const log = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `${runName}.log`), 'utf8');
+        if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
+          fail(`runner fixture "${runner.name}" log header must include its model, plugin version and unset author`);
+        }
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }
@@ -391,11 +541,52 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
       const logPath = path.join(runnerFixtureDirectory, 'logs', `${runName}.log`);
       if (!fs.existsSync(logPath)) fail(`runner fixture "${runner.name}" did not write its log under relative AGENTS_LOG_DIR`);
 
+      const pathRun = runRunner(runner, `path-selected-${runner.name}`, '', worktree, 0, {rulePaths: 'x.go'});
+      const expectedSkills = 'code-general code-golang-conventions code-golang-errors code-golang-structure';
+      if (pathRun.result.error || pathRun.result.status !== 0 || !pathRun.capture) {
+        fail(`runner fixture "${runner.name}" did not run with path-selected rules`);
+      } else if (!pathRun.capture.rules.includes('**GO-ERR-1**') || !pathRun.capture.task.endsWith(`Skills for this step: ${expectedSkills}.`)) {
+        fail(`runner fixture "${runner.name}" must deliver Go error rules and append the selected skills to the task`);
+      }
+
+      const requiredPathRun = runRunner(runner, `required-path-${runner.name}`, '', worktree, 0, {rulePaths: 'x_test.go'});
+      if (requiredPathRun.result.error || requiredPathRun.result.status !== 0 || !requiredPathRun.capture || !requiredPathRun.capture.rules.includes('**GO-TEST-1**')) {
+        fail(`runner fixture "${runner.name}" must evaluate required files from the worktree when selecting rules`);
+      }
+
+      const authorEnvPath = path.join(runnerFixtureDirectory, 'author.env');
+      fs.writeFileSync(authorEnvPath, 'export GIT_AUTHOR_NAME=fixture-bot\n');
+      const authorRun = runRunner(runner, `author-env-${runner.name}`, '', worktree, 0, {authorEnv: authorEnvPath});
+      if (authorRun.result.error || authorRun.result.status !== 0 || !authorRun.capture || authorRun.capture.authorName !== 'fixture-bot') {
+        fail(`runner fixture "${runner.name}" must source AGENTS_AUTHOR_ENV before invoking its stub`);
+      } else {
+        const authorLog = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `author-env-${runner.name}.log`), 'utf8');
+        if (!authorLog.includes('\nauthor: fixture-bot\n')) fail(`runner fixture "${runner.name}" must log the sourced author name`);
+      }
+
+      const missingAuthorRun = runRunner(runner, `missing-author-env-${runner.name}`, '', worktree, 0, {authorEnv: '/nonexistent'});
+      if (missingAuthorRun.result.error || missingAuthorRun.result.status !== 1 || missingAuthorRun.capture) {
+        fail(`runner fixture "${runner.name}" must reject a missing AGENTS_AUTHOR_ENV before invoking its stub`);
+      }
+
       const unknownRun = runRunner(runner, `unknown-${runner.name}`, 'no-such-skill');
       if (unknownRun.result.error || unknownRun.result.status !== 1 || unknownRun.capture) {
         fail(`runner fixture "${runner.name}" must reject unknown skills before invoking its stub`);
       }
     }
+
+    const defaultAuthorEnvPath = path.join(homeDirectory, '.agents/author.env');
+    fs.mkdirSync(path.dirname(defaultAuthorEnvPath), {recursive: true});
+    fs.writeFileSync(defaultAuthorEnvPath, 'export GIT_AUTHOR_NAME=default-bot\n');
+    const claudeRunner = runnerFixtures.find(runner => runner.name === 'claude');
+    const defaultAuthorRun = runRunner(claudeRunner, 'default-author-env', '');
+    if (defaultAuthorRun.result.error || defaultAuthorRun.result.status !== 0 || !defaultAuthorRun.capture || defaultAuthorRun.capture.authorName !== 'default-bot') {
+      fail('runner fixture "default author file" must source $HOME/.agents/author.env when AGENTS_AUTHOR_ENV is unset');
+    } else {
+      const defaultAuthorLog = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs/default-author-env.log'), 'utf8');
+      if (!defaultAuthorLog.includes('\nauthor: default-bot\n')) fail('runner fixture "default author file" must log the sourced author name');
+    }
+    fs.rmSync(path.dirname(defaultAuthorEnvPath), {recursive: true, force: true});
 
     const opencodeFailureStatus = 7;
     const failedOpencodeRun = runRunner(runnerFixtures[2], 'opencode-failure-status', 'code-general', worktree, opencodeFailureStatus);
@@ -456,6 +647,27 @@ for (const doc of ['AGENTS.md', 'README.md']) {
 
 const shellScripts = [path.join(root, 'install.sh'), ...walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.sh'))];
 shellScripts.push(...walk(path.join(plugin, 'hooks')).filter(f => f.endsWith('.sh')));
+const developerScriptDirectory = path.join(plugin, 'skills/developer-subagents/scripts');
+const runnerSetupPath = path.join(developerScriptDirectory, 'runner-setup.sh');
+const runnerScriptNames = ['run-junie.sh', 'run-claude.sh', 'run-opencode.sh', 'run-agy.sh'];
+const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version'];
+if (!fs.existsSync(runnerSetupPath)) {
+  fail('developer runners must share scripts/runner-setup.sh');
+} else {
+  const runnerSetupText = fs.readFileSync(runnerSetupPath, 'utf8');
+  for (const functionName of runnerSetupFunctions) {
+    if (!runnerSetupText.includes(`${functionName}() {`)) fail(`runner-setup.sh must define ${functionName}`);
+  }
+}
+for (const runnerScriptName of runnerScriptNames) {
+  const runnerPath = path.join(developerScriptDirectory, runnerScriptName);
+  const runnerText = fs.readFileSync(runnerPath, 'utf8');
+  if (!runnerText.includes('. "$script_dir/runner-setup.sh"')) fail(`${runnerScriptName} must source runner-setup.sh`);
+  for (const functionName of runnerSetupFunctions) {
+    const functionCallPattern = new RegExp(`^\\s*${functionName}(?:\\s|$)`, 'm');
+    if (!functionCallPattern.test(runnerText)) fail(`${runnerScriptName} must call ${functionName}`);
+  }
+}
 for (const script of shellScripts) {
   const sh = spawnSync('bash', ['-n', script], {stdio: 'inherit'});
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);

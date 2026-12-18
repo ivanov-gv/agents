@@ -12,21 +12,18 @@ fi
 worktree=$1
 name=$2
 task=$3
-script_dir=$(dirname "$0")
+script_dir=$(cd "$(dirname "$0")" && pwd) || exit 1
+. "$script_dir/runner-setup.sh" || exit 1
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
+model=${MODEL:-gemini-4-carbon-medium}
 mkdir -p "$log_dir" || exit 1
 log_dir=$(cd "$log_dir" && pwd) || exit 1
 log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
-
-# Split SKILLS into names without allowing pathname expansion.
-set -f
-if ! node "$script_dir/select-rules.mjs" ${SKILLS:-} > "$rules_file"; then
-  exit 1
-fi
-set +f
-
+load_commit_identity || exit 1
 cd "$worktree" || exit 1
+select_rules "$rules_file" || exit 1
+
 if ! worktree_root=$(git rev-parse --show-toplevel 2>/dev/null); then
   echo "run-agy.sh needs a git worktree: $worktree" >&2
   exit 1
@@ -62,10 +59,13 @@ else
   set --
 fi
 
+read_plugin_version
+printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" "${GIT_AUTHOR_NAME:-unset}" > "$log" || exit 1
+
 agy usage | grep Gemini | sed "s/^/before: /"
 start=$(date +%s)
-agy --print "$task" --model "${MODEL:-gemini-4-carbon-medium}" --mode auto --sandbox \
-  --print-timeout 0 --output-format stream-json "$@" >"$log" 2>&1
+agy --print "$task" --model "$model" --mode auto --sandbox \
+  --print-timeout 0 --output-format stream-json "$@" >>"$log" 2>&1
 status=$?
 seconds=$(( $(date +%s) - start ))
 agy usage | grep Gemini | sed "s/^/after: /"

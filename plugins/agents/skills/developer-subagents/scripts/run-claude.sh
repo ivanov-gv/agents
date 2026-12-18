@@ -14,8 +14,8 @@ fi
 worktree=$1
 name=$2
 task=$3
-script_dir=$(dirname "$0")
-plugin_manifest="$script_dir/../../../.claude-plugin/plugin.json"
+script_dir=$(cd "$(dirname "$0")" && pwd) || exit 1
+. "$script_dir/runner-setup.sh" || exit 1
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
 model=${MODEL:-claude-sonnet-5-5}
 
@@ -29,18 +29,11 @@ mkdir -p "$log_dir" || exit 1
 log_dir=$(cd "$log_dir" && pwd) || exit 1
 log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
-# Split SKILLS into names without allowing pathname expansion.
-set -f
-if ! node "$script_dir/select-rules.mjs" ${SKILLS:-} > "$rules_file"; then
-  exit 1
-fi
-set +f
-# The install.sh fallback copies skills without the manifest, so the version is optional.
-plugin_version=unknown
-if [ "$have_jq" = true ] && [ -f "$plugin_manifest" ]; then
-  plugin_version=$(jq -r '.version // "unknown"' "$plugin_manifest" 2>/dev/null) || plugin_version=unknown
-fi
+load_commit_identity || exit 1
 cd "$worktree" || exit 1
+select_rules "$rules_file" || exit 1
+# The install.sh fallback copies skills without the manifest, so the version is optional.
+read_plugin_version
 
 if [ "$resume" = true ]; then
   if [ ! -f "$log" ]; then
@@ -57,10 +50,10 @@ if [ "$resume" = true ]; then
     exit 1
   fi
   set -- --resume "$session_id"
-  printf 'model: %s\nplugin version: %s\n' "$model" "$plugin_version" >> "$log" || exit 1
+  printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" "${GIT_AUTHOR_NAME:-unset}" >> "$log" || exit 1
 else
   set --
-  printf 'model: %s\nplugin version: %s\n' "$model" "$plugin_version" > "$log" || exit 1
+  printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" "${GIT_AUTHOR_NAME:-unset}" > "$log" || exit 1
 fi
 run_start_line=$(wc -l < "$log") || exit 1
 
