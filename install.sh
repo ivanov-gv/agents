@@ -59,12 +59,21 @@ if [[ "${CLAUDE_RULES}" == 1 ]]; then
   node - "${PLUGIN_DIR}" "${TARGET_DIR}/.claude/rules" <<'EOF'
 const fs = require('node:fs');
 const path = require('node:path');
+const {execFileSync, spawnSync} = require('node:child_process');
 const [plugin, out] = process.argv.slice(2);
 const config = JSON.parse(fs.readFileSync(path.join(plugin, 'guidelines.json'), 'utf8'));
+const target = path.resolve(out, '../..');
+const gitProject = spawnSync('git', ['-C', target, 'rev-parse', '--is-inside-work-tree'], {stdio: 'ignore'});
+const trackedFileBasenames = gitProject.status === 0
+  ? new Set(execFileSync('git', ['-C', target, 'ls-files', '-z'], {encoding: 'utf8'})
+    .split('\0').filter(Boolean).map(trackedPath => path.posix.basename(trackedPath)))
+  : null;
 fs.mkdirSync(out, {recursive: true});
 for (const g of config.guidelines) {
   if (!g.paths?.length) continue;
-  if ((g.requires ?? []).some(f => !fs.existsSync(path.join(out, '../..', f)))) continue;
+  if ((g.requires ?? []).some(requiredFile => trackedFileBasenames
+    ? !trackedFileBasenames.has(path.posix.basename(requiredFile))
+    : !fs.existsSync(path.join(target, requiredFile)))) continue;
   const body = fs.readFileSync(path.join(plugin, 'skills', g.skill, 'SKILL.md'), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '')
     .replace(/\]\(references\/([^\s)]+)\)/g, (_, reference) => `](../../.agents/skills/${g.skill}/references/${reference})`)
     .replace(/\]\(\.\.\/([a-z0-9-]+)\/references\/([^\s)]+)\)/g, (_, skill, reference) => `](../../.agents/skills/${skill}/references/${reference})`); // rules live in .claude/rules/

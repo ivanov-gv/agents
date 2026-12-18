@@ -46,21 +46,52 @@ function globToRegExp(glob) {
   return new RegExp(`${source}$`);
 }
 
+function requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile) {
+  const absoluteRequestedPath = path.resolve(projectRoot, requestedPath);
+  const relativeRequestedPath = path.relative(projectRoot, absoluteRequestedPath);
+  const requestedPathIsOutsideProject = relativeRequestedPath === '..' ||
+    relativeRequestedPath.startsWith(`..${path.sep}`) || path.isAbsolute(relativeRequestedPath);
+  if (requestedPathIsOutsideProject) return false;
+
+  let currentDirectory = absoluteRequestedPath === projectRoot ? projectRoot : path.dirname(absoluteRequestedPath);
+  while (true) {
+    if (fs.existsSync(path.resolve(currentDirectory, requiredFile))) return true;
+    if (currentDirectory === projectRoot) return false;
+    currentDirectory = path.dirname(currentDirectory);
+  }
+}
+
 const commandArguments = process.argv.slice(2);
-const separatorIndex = commandArguments.indexOf('--');
-const pathArguments = commandArguments[0] === '--paths';
-const misplacedPathsFlag = commandArguments.slice(1).includes('--paths');
-const skillsBeforeSeparatorWithoutPaths = !pathArguments && separatorIndex > 0;
-if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths) {
-  process.stderr.write('usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n');
+const rulesOnly = commandArguments[0] === '--rules-only';
+const argumentOffset = rulesOnly ? 1 : 0;
+const selectorArguments = commandArguments.slice(argumentOffset);
+const separatorIndex = selectorArguments.indexOf('--');
+const pathArguments = selectorArguments[0] === '--paths';
+const pathsFromArguments = selectorArguments[0] === '--paths-from';
+const pathSelectionArguments = pathArguments || pathsFromArguments;
+const misplacedPathsFlag = selectorArguments.slice(1).some(argument => argument === '--paths' || argument === '--paths-from');
+const skillsBeforeSeparatorWithoutPaths = !pathSelectionArguments && separatorIndex > 0;
+const invalidPathsFromArguments = pathsFromArguments && (
+  !selectorArguments[1] || selectorArguments[1] === '--' ||
+  (separatorIndex >= 0 && separatorIndex !== 2) ||
+  (separatorIndex < 0 && selectorArguments.length !== 2)
+);
+if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths || invalidPathsFromArguments) {
+  process.stderr.write('usage: select-rules.mjs [--rules-only] [--paths <path>... -- | --paths-from <file> [-- <skill>...]] [<skill>...]\n');
   process.exit(2);
 }
-const requestedPaths = pathArguments
-  ? commandArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex).map(requestedPath => requestedPath.replace(/^\.\//, ''))
-  : [];
-const requestedSkills = pathArguments
-  ? (separatorIndex < 0 ? [] : commandArguments.slice(separatorIndex + 1))
-  : (separatorIndex < 0 ? commandArguments : commandArguments.slice(separatorIndex + 1));
+const pathFileContents = pathsFromArguments ? fs.readFileSync(selectorArguments[1], 'utf8') : '';
+const pathFileDelimiter = pathFileContents.includes('\0') ? '\0' : /\r?\n/;
+const pathsFromFile = pathsFromArguments ? pathFileContents.split(pathFileDelimiter).filter(Boolean) : [];
+const requestedPathValues = pathsFromArguments
+  ? pathsFromFile
+  : pathArguments
+    ? selectorArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex)
+    : [];
+const requestedPaths = requestedPathValues.map(requestedPath => requestedPath.replace(/^\.\//, ''));
+const requestedSkills = pathSelectionArguments
+  ? (separatorIndex < 0 ? [] : selectorArguments.slice(separatorIndex + 1))
+  : (separatorIndex < 0 ? selectorArguments : selectorArguments.slice(separatorIndex + 1));
 const pathSelectedSkills = [];
 if (requestedPaths.length) {
   const projectRoot = process.cwd();
@@ -68,10 +99,12 @@ if (requestedPaths.length) {
   const guidelines = JSON.parse(fs.readFileSync(guidelinesPath, 'utf8')).guidelines;
   for (const guideline of guidelines) {
     const pathPatterns = guideline.paths.map(globToRegExp);
-    const matchesRequestedPath = requestedPaths.some(requestedPath => pathPatterns.some(pattern => pattern.test(requestedPath)));
-    if (!matchesRequestedPath) continue;
-    const requiredFilesExist = (guideline.requires ?? []).every(requiredFile => fs.existsSync(path.resolve(projectRoot, requiredFile)));
-    if (requiredFilesExist) pathSelectedSkills.push(guideline.skill);
+    const guidelineAppliesToRequestedPath = requestedPaths.some(requestedPath => {
+      if (!pathPatterns.some(pattern => pattern.test(requestedPath))) return false;
+      return (guideline.requires ?? []).every(requiredFile =>
+        requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile));
+    });
+    if (guidelineAppliesToRequestedPath) pathSelectedSkills.push(guideline.skill);
   }
 }
 
@@ -84,7 +117,10 @@ if (unknownSkills.length) {
   const developerRulesPath = path.resolve(scriptDirectory, '..', 'developer-rules.md');
   const developerRules = fs.readFileSync(developerRulesPath, 'utf8');
   process.stderr.write(`select-rules: ${selectedSkills.join(' ')}\n`);
-  if (!selectedSkills.length) {
+  if (rulesOnly) {
+    const output = selectedSkills.map(readSkillRules).join('\n\n');
+    if (output) process.stdout.write(`${output}\n`);
+  } else if (!selectedSkills.length) {
     process.stdout.write(developerRules);
   } else {
     const output = [developerRules.trimEnd()];

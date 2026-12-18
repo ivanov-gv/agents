@@ -245,9 +245,22 @@ const developerRules = read('plugins/agents/skills/developer-subagents/developer
 const selectRulesFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-select-rules-fixtures-'));
 const projectWithoutGoModule = path.join(selectRulesFixtureDirectory, 'without-go-module');
 const projectWithGoModule = path.join(selectRulesFixtureDirectory, 'with-go-module');
+const projectWithNestedGoModule = path.join(selectRulesFixtureDirectory, 'with-nested-go-module');
+const projectWithOtherGoModule = path.join(selectRulesFixtureDirectory, 'with-other-go-module');
+const specialGoPath = 'dir with space/Zürich.go';
+const nulPathsFile = path.join(selectRulesFixtureDirectory, 'nul-paths.txt');
+const newlinePathsFile = path.join(selectRulesFixtureDirectory, 'newline-paths.txt');
 fs.mkdirSync(projectWithoutGoModule);
 fs.mkdirSync(projectWithGoModule);
 fs.writeFileSync(path.join(projectWithGoModule, 'go.mod'), 'module fixture\n');
+fs.writeFileSync(nulPathsFile, `${specialGoPath}\0`);
+fs.writeFileSync(newlinePathsFile, `${specialGoPath}\n`);
+const nestedGoModuleDirectory = path.join(projectWithNestedGoModule, 'services/backend');
+const unrelatedGoModuleDirectory = path.join(projectWithOtherGoModule, 'other');
+fs.mkdirSync(nestedGoModuleDirectory, {recursive: true});
+fs.mkdirSync(unrelatedGoModuleDirectory, {recursive: true});
+fs.writeFileSync(path.join(nestedGoModuleDirectory, 'go.mod'), 'module fixture\n');
+fs.writeFileSync(path.join(unrelatedGoModuleDirectory, 'go.mod'), 'module fixture\n');
 const wildcardPluginDirectory = path.join(selectRulesFixtureDirectory, 'wildcard-plugin');
 const wildcardSkillsDirectory = path.join(wildcardPluginDirectory, 'skills');
 const wildcardScriptDirectory = path.join(wildcardSkillsDirectory, 'developer-subagents', 'scripts');
@@ -299,14 +312,14 @@ const selectRulesFixtures = [
     name: '--paths after a named skill',
     args: ['code-general', '--paths', 'README.md'],
     status: 2,
-    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--rules-only] [--paths <path>... -- | --paths-from <file> [-- <skill>...]] [<skill>...]\n'
       ? '' : 'must print usage to stderr and exit 2',
   },
   {
     name: 'arguments before -- without --paths',
     args: ['code-general', '--', 'cicd-github'],
     status: 2,
-    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--rules-only] [--paths <path>... -- | --paths-from <file> [-- <skill>...]] [<skill>...]\n'
       ? '' : 'must print usage to stderr and exit 2',
   },
   {
@@ -314,6 +327,15 @@ const selectRulesFixtures = [
     args: [],
     status: 0,
     check: result => result.stdout === developerRules ? '' : 'must print only developer-rules.md',
+  },
+  {
+    name: 'rules only',
+    args: ['--rules-only', 'code-general'],
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general\n' &&
+      result.stdout.startsWith('- **GEN-1**') && result.stdout.includes('**GEN-15**') &&
+      !result.stdout.includes(developerRules.trim()) && !result.stdout.includes('# Rules from')
+      ? '' : 'must print only the requested skill rules without developer rules or headings',
   },
   {
     name: 'Go source path selects scoped skills in guideline order',
@@ -325,6 +347,38 @@ const selectRulesFixtures = [
       if (result.stderr !== `select-rules: ${expectedSkills}\n`) return `stderr must report ${expectedSkills}`;
       if (!result.stdout.includes('**GO-STR-1**')) return 'output must include code-golang-structure rules';
       return '';
+    },
+  },
+  {
+    name: 'NUL-separated --paths-from selects the same skills as --paths for a spaced Unicode path',
+    args: ['--paths-from', nulPathsFile],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => {
+      const pathResult = spawnSync(process.execPath, [selectRulesScript, '--paths', specialGoPath], {
+        encoding: 'utf8',
+        cwd: projectWithGoModule,
+      });
+      if (pathResult.error || pathResult.status !== result.status || pathResult.stdout !== result.stdout || pathResult.stderr !== result.stderr) {
+        return `must match --paths output: ${pathResult.error ?? pathResult.stderr}`;
+      }
+      return result.stderr === 'select-rules: code-general code-golang-conventions code-golang-errors code-golang-structure\n'
+        ? '' : 'must select Go skills for the spaced Unicode path';
+    },
+  },
+  {
+    name: 'newline-separated --paths-from selects the same skills as --paths',
+    args: ['--paths-from', newlinePathsFile],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => {
+      const pathResult = spawnSync(process.execPath, [selectRulesScript, '--paths', specialGoPath], {
+        encoding: 'utf8',
+        cwd: projectWithGoModule,
+      });
+      return !pathResult.error && pathResult.status === result.status &&
+        pathResult.stdout === result.stdout && pathResult.stderr === result.stderr
+        ? '' : `must match --paths output: ${pathResult.error ?? pathResult.stderr}`;
     },
   },
   {
@@ -342,6 +396,22 @@ const selectRulesFixtures = [
     status: 0,
     check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
       ? '' : 'must select code-golang-testing when go.mod exists',
+  },
+  {
+    name: 'Go test path selects gated skills with go.mod in an ancestor folder',
+    args: ['--paths', 'services/backend/internal/x_test.go'],
+    cwd: projectWithNestedGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
+      ? '' : 'must select code-golang-testing when go.mod exists in an ancestor folder',
+  },
+  {
+    name: 'Go test path does not select gated skills with go.mod in an unrelated folder',
+    args: ['--paths', 'services/backend/internal/x_test.go'],
+    cwd: projectWithOtherGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure\n'
+      ? '' : 'must omit code-golang-testing when go.mod exists only in an unrelated folder',
   },
   {
     name: 'root README path precedes explicitly named skill',
@@ -621,6 +691,320 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
   }
 } finally {
   fs.rmSync(runnerFixtureDirectory, {recursive: true, force: true});
+}
+
+const ruleReviewFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-rule-review-fixtures-'));
+try {
+  const worktree = path.join(ruleReviewFixtureDirectory, 'worktree');
+  const binDirectory = path.join(ruleReviewFixtureDirectory, 'bin');
+  const missingJunieBinDirectory = path.join(ruleReviewFixtureDirectory, 'without-junie-bin');
+  const logDirectory = path.join(ruleReviewFixtureDirectory, 'logs');
+  const startsFile = path.join(ruleReviewFixtureDirectory, 'reviewers-started.txt');
+  const ruleReviewScript = path.join(plugin, 'skills/rule-review/scripts/run-rule-reviews.sh');
+  const selectorScript = path.join(plugin, 'skills/developer-subagents/scripts/select-rules.mjs');
+  fs.mkdirSync(worktree);
+  fs.mkdirSync(binDirectory);
+  fs.mkdirSync(missingJunieBinDirectory);
+  fs.mkdirSync(logDirectory);
+  for (const commandName of ['awk', 'basename', 'cat', 'cksum', 'cmp', 'date', 'diff', 'dirname', 'git', 'mkdir', 'node', 'sed', 'tr']) {
+    const commandPath = (process.env.PATH ?? '').split(path.delimiter)
+      .map(directory => path.join(directory, commandName))
+      .find(candidate => {
+        try {
+          fs.accessSync(candidate, fs.constants.X_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    if (commandPath) fs.symlinkSync(commandPath, path.join(missingJunieBinDirectory, commandName));
+    else fail(`rule-review fixture could not locate ${commandName} for isolated PATH`);
+  }
+
+  const runFixtureGit = args => spawnSync('git', ['-C', worktree, ...args], {encoding: 'utf8'});
+  const gitInit = runFixtureGit(['init', '--quiet']);
+  if (gitInit.error || gitInit.status !== 0) {
+    fail(`rule-review fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
+  } else {
+    const baseGoModule = 'module fixture\n';
+    const changedGoModule = 'module fixture.changed\n';
+    fs.writeFileSync(path.join(worktree, 'go.mod'), baseGoModule);
+    const addBase = runFixtureGit(['add', 'go.mod']);
+    const commitBase = addBase.status === 0
+      ? runFixtureGit(['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base'])
+      : addBase;
+    if (addBase.error || addBase.status !== 0 || commitBase.error || commitBase.status !== 0) {
+      fail(`rule-review fixtures could not commit their base: ${addBase.error ?? addBase.stderr ?? commitBase.error ?? commitBase.stderr}`);
+    } else {
+      const baseRef = runFixtureGit(['rev-parse', 'HEAD']).stdout.trim();
+      fs.writeFileSync(path.join(worktree, 'go.mod'), changedGoModule);
+      const specialGoPath = 'dir with space/Zürich.go';
+      fs.mkdirSync(path.dirname(path.join(worktree, specialGoPath)), {recursive: true});
+      fs.writeFileSync(path.join(worktree, specialGoPath), 'package fixture\n');
+      const addChange = runFixtureGit(['add', 'go.mod', specialGoPath]);
+      const commitChange = addChange.status === 0
+        ? runFixtureGit(['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'change'])
+        : addChange;
+      if (addChange.error || addChange.status !== 0 || commitChange.error || commitChange.status !== 0) {
+        fail(`rule-review fixtures could not commit their change: ${addChange.error ?? addChange.stderr ?? commitChange.error ?? commitChange.stderr}`);
+      } else {
+        const stub = `#!/bin/sh
+set -u
+rules_file=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --ide-guidelines ]; then
+    rules_file=$2
+    shift 2
+  else
+    shift
+  fi
+done
+reviewer=$(basename "$rules_file" .rules.md)
+run_directory=$(dirname "$rules_file")
+printf '%s\\n' "$reviewer" >> "$RULE_REVIEW_STARTS"
+if [ "$reviewer" = "$RULE_REVIEW_MISSING_REVIEWER" ]; then
+  :
+elif [ "$reviewer" = "$RULE_REVIEW_INVALID_REVIEWER" ]; then
+  printf '{invalid json' > "$run_directory/$reviewer.findings.json"
+elif [ "$reviewer" = "$RULE_REVIEW_NON_ARRAY_REVIEWER" ]; then
+  printf '{"value":"%s"}\\n' "$reviewer" > "$run_directory/$reviewer.findings.json"
+else
+  printf '[{"value":"%s"}]\\n' "$reviewer" > "$run_directory/$reviewer.findings.json"
+fi
+if [ "$reviewer" = "$RULE_REVIEW_MODIFY_REVIEWER" ]; then
+  printf '\\nmodified by reviewer\\n' >> "$RULE_REVIEW_WORKTREE/go.mod"
+fi
+if [ "$reviewer" = "$RULE_REVIEW_COMMIT_REVIEWER" ]; then
+  printf '\\ncommitted by reviewer\\n' >> "$RULE_REVIEW_WORKTREE/go.mod"
+  git -C "$RULE_REVIEW_WORKTREE" -c user.name=fixture -c user.email=fixture@example.invalid add go.mod
+  git -C "$RULE_REVIEW_WORKTREE" -c user.name=fixture -c user.email=fixture@example.invalid commit --quiet -m reviewer-change
+fi
+`;
+        const stubPath = path.join(binDirectory, 'junie');
+        fs.writeFileSync(stubPath, stub);
+        fs.chmodSync(stubPath, 0o755);
+
+        const expectedReviewers = [
+          'code-general',
+          'code-golang-conventions',
+          'code-golang-errors',
+          'code-golang-structure',
+          'project',
+        ];
+        const runRuleReview = (base, options = {}) => {
+          fs.writeFileSync(startsFile, '');
+          const environment = {
+            ...process.env,
+            AGENTS_LOG_DIR: logDirectory,
+            PATH: options.withoutJunie
+              ? missingJunieBinDirectory
+              : `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+            REVIEWER_LIMIT: options.reviewerLimit ?? '',
+            RULE_REVIEW_COMMIT_REVIEWER: options.commitReviewer ?? '',
+            RULE_REVIEW_INVALID_REVIEWER: options.invalidReviewer ?? '',
+            RULE_REVIEW_MISSING_REVIEWER: options.missingReviewer ?? '',
+            RULE_REVIEW_MODIFY_REVIEWER: options.modifyReviewer ?? '',
+            RULE_REVIEW_NON_ARRAY_REVIEWER: options.nonArrayReviewer ?? '',
+            RULE_REVIEW_STARTS: startsFile,
+            RULE_REVIEW_WORKTREE: worktree,
+          };
+          const result = spawnSync(ruleReviewScript, [worktree, base], {
+            cwd: ruleReviewFixtureDirectory,
+            encoding: 'utf8',
+            env: environment,
+          });
+          const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
+          const runDirectory = runNames.length ? path.join(logDirectory, runNames[runNames.length - 1]) : '';
+          const startedReviewers = fs.readFileSync(startsFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).sort();
+          return {result, runDirectory, startedReviewers};
+        };
+
+        const headRef = runFixtureGit(['rev-parse', 'HEAD']).stdout.trim();
+        const missingJunieRun = runRuleReview('invalid-base', {withoutJunie: true});
+        if (missingJunieRun.result.error || missingJunieRun.result.status !== 1 ||
+            missingJunieRun.result.stdout !== '' || missingJunieRun.result.stderr !== 'junie not found\n' ||
+            missingJunieRun.startedReviewers.length) {
+          fail(`rule-review fixture "missing junie" must stop before diff and selection: ${missingJunieRun.result.error ?? missingJunieRun.result.stderr}`);
+        }
+
+        const invalidLimitRun = runRuleReview('invalid-base', {reviewerLimit: '0'});
+        if (invalidLimitRun.result.error || invalidLimitRun.result.status !== 2 ||
+            !invalidLimitRun.result.stderr.includes('REVIEWER_LIMIT must be a positive integer: 0') ||
+            invalidLimitRun.startedReviewers.length) {
+          fail(`rule-review fixture "invalid reviewer limit" must fail before diff with exit 2: ${invalidLimitRun.result.error ?? invalidLimitRun.result.stderr}`);
+        }
+
+        const emptyRun = runRuleReview(headRef);
+        if (emptyRun.result.error || emptyRun.result.status !== 0 || !emptyRun.result.stdout.includes('No changed paths')) {
+          fail(`rule-review fixture "no changed paths" must print a message and exit 0: ${emptyRun.result.error ?? emptyRun.result.stderr}`);
+        }
+        if (emptyRun.startedReviewers.length) fail('rule-review fixture "no changed paths" must not start reviewers');
+
+        const normalRun = runRuleReview(baseRef);
+        if (normalRun.result.error || normalRun.result.status !== 0) {
+          fail(`rule-review fixture "review and merge" must exit 0: ${normalRun.result.error ?? `${normalRun.result.stderr}\n${normalRun.result.stdout}`}`);
+        } else {
+          if (JSON.stringify(normalRun.startedReviewers) !== JSON.stringify([...expectedReviewers].sort())) {
+            fail(`rule-review fixture "reviewer selection" must start only Go skills and project: ${normalRun.startedReviewers.join(', ')}`);
+          }
+          const changedPaths = fs.readFileSync(path.join(normalRun.runDirectory, 'changed.txt'), 'utf8').split('\0').filter(Boolean);
+          if (!changedPaths.includes(specialGoPath) || !changedPaths.includes('go.mod')) {
+            fail('rule-review fixture "changed paths" must preserve dir with space/Zürich.go and go.mod');
+          }
+          const reviewDiff = fs.readFileSync(path.join(normalRun.runDirectory, 'review.diff'), 'utf8');
+          if (!reviewDiff.includes('diff --git a/go.mod') || !reviewDiff.includes('package fixture')) {
+            fail('rule-review fixture "review diff" must contain the requested base-to-HEAD change');
+          }
+
+          const ruleReviewBody = read('plugins/agents/skills/rule-review/SKILL.md')
+            .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim();
+          for (const reviewer of expectedReviewers) {
+            const rulesFilePath = path.join(normalRun.runDirectory, `${reviewer}.rules.md`);
+            if (!fs.existsSync(rulesFilePath)) {
+              fail(`rule-review fixture "${reviewer} rules" must create its rule list`);
+              continue;
+            }
+            const rulesFile = fs.readFileSync(rulesFilePath, 'utf8');
+            const ruleListMarker = '# Your rule list\n';
+            const ruleListIndex = rulesFile.indexOf(ruleListMarker);
+            if (rulesFile.slice(0, ruleListIndex).trim() !== ruleReviewBody || ruleListIndex < 0) {
+              fail(`rule-review fixture "${reviewer} rules" must contain the rule-review body without frontmatter`);
+              continue;
+            }
+            const ruleList = rulesFile.slice(ruleListIndex + ruleListMarker.length).trim();
+            if (reviewer === 'project') {
+              if (ruleList !== "The project's own rules: AGENTS.md at the root and in each changed path, and the guideline files they link.") {
+                fail('rule-review fixture "project rules" must direct the reviewer to project guidance');
+              }
+            } else {
+              const selectedRules = spawnSync(process.execPath, [selectorScript, '--rules-only', reviewer], {
+                cwd: worktree,
+                encoding: 'utf8',
+              });
+              if (selectedRules.error || selectedRules.status !== 0 || ruleList !== selectedRules.stdout.trim()) {
+                fail(`rule-review fixture "${reviewer} rules" must contain only that skill's rules`);
+              }
+            }
+            if (!fs.existsSync(path.join(normalRun.runDirectory, `${reviewer}.log`))) {
+              fail(`rule-review fixture "${reviewer} log" must capture Junie's output`);
+            }
+          }
+
+          const mergedFindings = JSON.parse(fs.readFileSync(path.join(normalRun.runDirectory, 'findings.json'), 'utf8'));
+          if (!Array.isArray(mergedFindings) || mergedFindings.length !== expectedReviewers.length ||
+              expectedReviewers.some(reviewer => !mergedFindings.some(finding => finding.reviewer === reviewer && finding.value === reviewer))) {
+            fail('rule-review fixture "merged findings" must include every finding and its reviewer');
+          }
+          for (const reviewer of expectedReviewers) {
+            if (!normalRun.result.stdout.includes(`${reviewer}: 1 finding`)) {
+              fail(`rule-review fixture "summary" must report findings for ${reviewer}`);
+            }
+          }
+          if (!normalRun.result.stdout.includes(path.join(normalRun.runDirectory, 'findings.json'))) {
+            fail('rule-review fixture "summary" must print the findings.json path');
+          }
+        }
+
+        const invalidRun = runRuleReview(baseRef, {invalidReviewer: 'code-golang-errors'});
+        if (invalidRun.result.error || invalidRun.result.status !== 1) {
+          fail(`rule-review fixture "invalid JSON" must report a reviewer error: ${invalidRun.result.error ?? invalidRun.result.stderr}`);
+        } else {
+          const invalidFindings = JSON.parse(fs.readFileSync(path.join(invalidRun.runDirectory, 'findings.json'), 'utf8'));
+          if (!invalidFindings.some(finding => finding.reviewer === 'code-golang-errors' && finding.error)) {
+            fail('rule-review fixture "invalid JSON" must add an error entry for the reviewer');
+          }
+        }
+
+        const missingRun = runRuleReview(baseRef, {missingReviewer: 'code-golang-errors'});
+        if (missingRun.result.error || missingRun.result.status !== 1) {
+          fail(`rule-review fixture "missing findings" must report a reviewer error: ${missingRun.result.error ?? missingRun.result.stderr}`);
+        } else {
+          const missingFindings = JSON.parse(fs.readFileSync(path.join(missingRun.runDirectory, 'findings.json'), 'utf8'));
+          if (!missingFindings.some(finding => finding.reviewer === 'code-golang-errors' && finding.error === 'findings file is missing')) {
+            fail('rule-review fixture "missing findings" must add a missing-file error entry');
+          }
+        }
+
+        const nonArrayRun = runRuleReview(baseRef, {nonArrayReviewer: 'code-golang-errors'});
+        if (nonArrayRun.result.error || nonArrayRun.result.status !== 1) {
+          fail(`rule-review fixture "non-array findings" must report a reviewer error: ${nonArrayRun.result.error ?? nonArrayRun.result.stderr}`);
+        } else {
+          const nonArrayFindings = JSON.parse(fs.readFileSync(path.join(nonArrayRun.runDirectory, 'findings.json'), 'utf8'));
+          if (!nonArrayFindings.some(finding => finding.reviewer === 'code-golang-errors' && finding.error === 'findings file is not a JSON array')) {
+            fail('rule-review fixture "non-array findings" must add a type error entry');
+          }
+        }
+
+        const mutationRun = runRuleReview(baseRef, {modifyReviewer: 'project'});
+        if (mutationRun.result.error || mutationRun.result.status !== 3 ||
+            !mutationRun.result.stderr.includes('RR-1')) {
+          fail(`rule-review fixture "already modified file" must warn and exit 3 when Junie changes its contents: ${mutationRun.result.error ?? mutationRun.result.stderr}`);
+        }
+        fs.writeFileSync(path.join(worktree, 'go.mod'), changedGoModule);
+
+        fs.writeFileSync(path.join(worktree, 'go.mod'), `${changedGoModule}\npre-existing change\n`);
+        const alreadyModifiedRun = runRuleReview(baseRef, {modifyReviewer: 'project'});
+        if (alreadyModifiedRun.result.error || alreadyModifiedRun.result.status !== 3 ||
+            !alreadyModifiedRun.result.stderr.includes('RR-1')) {
+          fail(`rule-review fixture "already modified file" must warn and exit 3 when Junie edits an already-modified file: ${alreadyModifiedRun.result.error ?? alreadyModifiedRun.result.stderr}`);
+        }
+        fs.writeFileSync(path.join(worktree, 'go.mod'), changedGoModule);
+
+        const commitRun = runRuleReview(baseRef, {commitReviewer: 'project'});
+        if (commitRun.result.error || commitRun.result.status !== 3 || !commitRun.result.stderr.includes('RR-1')) {
+          fail(`rule-review fixture "reviewer commit" must warn and exit 3 when Junie commits: ${commitRun.result.error ?? commitRun.result.stderr}`);
+        }
+      }
+    }
+  }
+} finally {
+  fs.rmSync(ruleReviewFixtureDirectory, {recursive: true, force: true});
+}
+
+const installFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-install-fixtures-'));
+try {
+  const installScript = path.join(root, 'install.sh');
+  const nestedModuleProject = path.join(installFixtureDirectory, 'nested-module-project');
+  const nestedModulePath = path.join(nestedModuleProject, 'services/backend/go.mod');
+  fs.mkdirSync(path.dirname(nestedModulePath), {recursive: true});
+  fs.writeFileSync(nestedModulePath, 'module fixture\n');
+  const nestedProjectGitInit = spawnSync('git', ['init', '--quiet', nestedModuleProject], {encoding: 'utf8'});
+  const nestedProjectAdd = nestedProjectGitInit.status === 0
+    ? spawnSync('git', ['-C', nestedModuleProject, 'add', 'services/backend/go.mod'], {encoding: 'utf8'})
+    : nestedProjectGitInit;
+  if (nestedProjectGitInit.error || nestedProjectGitInit.status !== 0 || nestedProjectAdd.error || nestedProjectAdd.status !== 0) {
+    fail(`install fixture could not track nested go.mod: ${nestedProjectGitInit.error ?? nestedProjectGitInit.stderr ?? nestedProjectAdd.error ?? nestedProjectAdd.stderr}`);
+  } else {
+    const nestedInstall = spawnSync('bash', [installScript, '--target', nestedModuleProject, '--claude-rules'], {encoding: 'utf8'});
+    const goTestingRule = path.join(nestedModuleProject, '.claude/rules/agents-code-golang-testing.md');
+    if (nestedInstall.error || nestedInstall.status !== 0 || !fs.existsSync(goTestingRule)) {
+      fail(`install fixture "nested tracked go.mod" must write code-golang-testing: ${nestedInstall.error ?? nestedInstall.stderr}`);
+    }
+  }
+
+  const projectWithoutModule = path.join(installFixtureDirectory, 'without-module');
+  fs.mkdirSync(projectWithoutModule);
+  const noModuleGitInit = spawnSync('git', ['init', '--quiet', projectWithoutModule], {encoding: 'utf8'});
+  if (noModuleGitInit.error || noModuleGitInit.status !== 0) {
+    fail(`install fixture could not initialize project without go.mod: ${noModuleGitInit.error ?? noModuleGitInit.stderr}`);
+  } else {
+    const noModuleInstall = spawnSync('bash', [installScript, '--target', projectWithoutModule, '--claude-rules'], {encoding: 'utf8'});
+    const goTestingRule = path.join(projectWithoutModule, '.claude/rules/agents-code-golang-testing.md');
+    if (noModuleInstall.error || noModuleInstall.status !== 0 || fs.existsSync(goTestingRule)) {
+      fail(`install fixture "missing go.mod" must omit code-golang-testing: ${noModuleInstall.error ?? noModuleInstall.stderr}`);
+    }
+  }
+
+  const nonGitProject = path.join(installFixtureDirectory, 'non-git-project');
+  fs.mkdirSync(nonGitProject);
+  fs.writeFileSync(path.join(nonGitProject, 'go.mod'), 'module fixture\n');
+  const nonGitInstall = spawnSync('bash', [installScript, '--target', nonGitProject, '--claude-rules'], {encoding: 'utf8'});
+  const nonGitGoTestingRule = path.join(nonGitProject, '.claude/rules/agents-code-golang-testing.md');
+  if (nonGitInstall.error || nonGitInstall.status !== 0 || !fs.existsSync(nonGitGoTestingRule)) {
+    fail(`install fixture "non-git root go.mod" must write code-golang-testing: ${nonGitInstall.error ?? nonGitInstall.stderr}`);
+  }
+} finally {
+  fs.rmSync(installFixtureDirectory, {recursive: true, force: true});
 }
 
 const docsIndex = fs.readFileSync(path.join(docsDir, 'README.md'), 'utf8');
