@@ -135,6 +135,15 @@ const hookPaths = JSON.stringify(hooks).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"
 for (const [, script] of hookPaths) {
   if (!fs.existsSync(path.join(plugin, script))) fail(`${hooksFile}: missing hook script ${script}`);
 }
+const preToolUseHooks = hooks.hooks?.PreToolUse ?? [];
+if (!preToolUseHooks.some(entry => entry.hooks?.some(hook => hook.command?.includes('/hooks/brief-checklist.sh')))) {
+  fail(`${hooksFile}: must keep the brief-checklist hook`);
+}
+for (const matcher of ['Bash', 'Write|Edit|MultiEdit|NotebookEdit']) {
+  const guardHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
+    entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/developer-guard.mjs"'));
+  if (!guardHook) fail(`${hooksFile}: must run developer-guard.mjs for ${matcher}`);
+}
 
 // Compliance reviewer: a Claude plugin agent and a Codex agent file (Codex plugins cannot ship agents), both read-only wrappers of the skill.
 const reviewerMd = read('plugins/agents/agents/compliance-reviewer.md');
@@ -624,6 +633,8 @@ try {
   if (gitInit.error || gitInit.status !== 0) {
     fail(`runner fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
   } else {
+    const markerPathResult = spawnSync('git', ['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const developerRunMarkerPath = markerPathResult.status === 0 ? markerPathResult.stdout.trim() : '';
     const stub = `#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
@@ -644,6 +655,9 @@ let rules = '';
 let geminiExists = false;
 let gitStatus = '';
 let gitStatusExit;
+const markerPathResult = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+const markerPath = markerPathResult.status === 0 ? markerPathResult.stdout.trim() : '';
+const developerRunMarker = markerPath && fs.existsSync(markerPath) ? fs.readFileSync(markerPath, 'utf8').trim() : '';
 const rulesOption = executable === 'junie' ? '--ide-guidelines' : '--append-system-prompt-file';
 if (executable === 'junie' || executable === 'claude') {
   const rulesIndex = args.indexOf(rulesOption);
@@ -659,7 +673,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -725,6 +739,9 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
           fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
         }
+        if (run.capture.developerRunMarker !== String(run.capture.runnerPid)) {
+          fail(`runner fixture "${runner.name}" must expose its PID in the developer-run marker while the CLI runs`);
+        }
         const log = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `${runName}.log`), 'utf8');
         if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
           fail(`runner fixture "${runner.name}" log header must include its model, plugin version and unset author`);
@@ -732,6 +749,9 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }
+      }
+      if (developerRunMarkerPath && fs.existsSync(developerRunMarkerPath)) {
+        fail(`runner fixture "${runner.name}" must remove the developer-run marker after the CLI exits`);
       }
       const logPath = path.join(runnerFixtureDirectory, 'logs', `${runName}.log`);
       if (!fs.existsSync(logPath)) fail(`runner fixture "${runner.name}" did not write its log under relative AGENTS_LOG_DIR`);
@@ -1177,7 +1197,7 @@ shellScripts.push(...walk(path.join(plugin, 'hooks')).filter(f => f.endsWith('.s
 const developerScriptDirectory = path.join(plugin, 'skills/developer-subagents/scripts');
 const runnerSetupPath = path.join(developerScriptDirectory, 'runner-setup.sh');
 const runnerScriptNames = ['run-junie.sh', 'run-claude.sh', 'run-opencode.sh', 'run-agy.sh'];
-const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version'];
+const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version', 'mark_developer_run'];
 if (!fs.existsSync(runnerSetupPath)) {
   fail('developer runners must share scripts/runner-setup.sh');
 } else {
@@ -1457,6 +1477,101 @@ try {
   const expectedWatchUsage = `Usage: ${watchDevScript} <log name>... | ${watchDevScript} --once <log name>...\n`;
   if (watchUsageRun.error || watchUsageRun.status !== 2 || watchUsageRun.stderr !== expectedWatchUsage) {
     fail(`watch-dev usage must show both forms: ${watchUsageRun.error ?? watchUsageRun.stderr.trim()}`);
+  }
+
+  const guardWorktree = path.join(developerScriptFixtureDirectory, 'guard-worktree');
+  fs.mkdirSync(guardWorktree);
+  const guardGitInit = spawnSync('git', ['init', '--quiet', guardWorktree], {encoding: 'utf8'});
+  if (guardGitInit.error || guardGitInit.status !== 0) {
+    fail(`developer-guard fixture could not initialize a scratch git worktree: ${guardGitInit.error ?? guardGitInit.stderr}`);
+  } else {
+    const guardMarkerResult = spawnSync('git', ['-C', guardWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const guardMarkerPath = guardMarkerResult.status === 0 ? guardMarkerResult.stdout.trim() : '';
+    const developerGuardScript = path.join(plugin, 'hooks/developer-guard.mjs');
+    if (!guardMarkerPath) {
+      fail(`developer-guard fixture could not locate its marker: ${guardMarkerResult.stderr}`);
+    } else {
+      const harnesses = ['claude', 'junie', 'antigravity'];
+      const forbiddenCommands = ['git push origin x', 'pkill node', 'junie --task x', 'git commit --no-verify -m x'];
+      const allowedCommands = ['git status', 'grep -rn "git push" docs'];
+      const outsideWritePath = path.join(os.homedir(), 'x');
+      const relativeOutsideWritePath = path.relative(guardWorktree, outsideWritePath);
+      const insideWritePath = path.join(guardWorktree, 'notes.txt');
+      const temporaryWritePath = path.join(os.tmpdir(), 'notes.txt');
+      const commandPayload = (harness, command, includeCwd = true) => {
+        const toolPayload = harness === 'antigravity'
+          ? {toolCall: {name: 'run_command', args: {CommandLine: command}}}
+          : {tool_name: 'Bash', tool_input: {command}};
+        return includeCwd ? {cwd: guardWorktree, ...toolPayload} : toolPayload;
+      };
+      const writePayload = (harness, targetPath, toolName = 'Write') => harness === 'antigravity'
+        ? {cwd: guardWorktree, toolCall: {
+          name: {Write: 'write_to_file', Edit: 'replace_file_content', MultiEdit: 'multi_replace_file_content'}[toolName],
+          args: {TargetFile: targetPath},
+        }}
+        : {cwd: guardWorktree, tool_name: toolName, tool_input: {[toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path']: targetPath}};
+      const runGuard = (payload, input = JSON.stringify(payload), cwd = guardWorktree) => spawnSync(process.execPath, [developerGuardScript], {
+        cwd,
+        input,
+        encoding: 'utf8',
+      });
+      const assertBlocked = (result, harness, label) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        const blocked = harness === 'antigravity'
+          ? result.status === 0 && response?.decision === 'deny' && typeof response.reason === 'string' && result.stderr === ''
+          : result.status === 2 && result.stdout === '' && result.stderr.trim() !== '';
+        if (result.error || !blocked) {
+          fail(`developer-guard fixture "${harness}" must block ${JSON.stringify(label)} in its native way: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertAllowed = (result, harness, label) => {
+        if (result.error || result.status !== 0 || result.stdout !== '' || result.stderr !== '') {
+          fail(`developer-guard fixture "${harness}" must allow ${JSON.stringify(label)} silently: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+
+      fs.writeFileSync(guardMarkerPath, `${process.pid}\n`);
+      for (const harness of harnesses) {
+        for (const command of forbiddenCommands) {
+          assertBlocked(runGuard(commandPayload(harness, command)), harness, command);
+        }
+        for (const command of allowedCommands) {
+          assertAllowed(runGuard(commandPayload(harness, command)), harness, command);
+        }
+        const writeToolNames = harness === 'antigravity' ? ['Write', 'Edit', 'MultiEdit'] : ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+        for (const toolName of writeToolNames) {
+          assertBlocked(runGuard(writePayload(harness, outsideWritePath, toolName)), harness, `${toolName} ${outsideWritePath}`);
+          assertBlocked(runGuard(writePayload(harness, relativeOutsideWritePath, toolName)), harness, `${toolName} ${relativeOutsideWritePath}`);
+          assertAllowed(runGuard(writePayload(harness, insideWritePath, toolName)), harness, `${toolName} ${insideWritePath}`);
+        }
+        assertAllowed(runGuard(writePayload(harness, temporaryWritePath)), harness, `Write ${temporaryWritePath}`);
+      }
+
+      const antigravityWorkspacePayload = {
+        workspacePaths: [guardWorktree],
+        toolCall: {name: 'run_command', args: {CommandLine: 'git push origin x'}},
+      };
+      assertBlocked(runGuard(antigravityWorkspacePayload, JSON.stringify(antigravityWorkspacePayload), developerScriptFixtureDirectory),
+        'antigravity', 'first workspacePaths marker');
+      const antigravityCwdFallbackPayload = {toolCall: {name: 'run_command', args: {CommandLine: 'git push origin x'}}};
+      assertBlocked(runGuard(antigravityCwdFallbackPayload, JSON.stringify(antigravityCwdFallbackPayload)),
+        'antigravity', 'process.cwd marker fallback');
+      assertBlocked(runGuard({}, 'not JSON'), 'claude', 'unreadable input');
+
+      fs.rmSync(guardMarkerPath);
+      for (const harness of harnesses) {
+        for (const command of forbiddenCommands) {
+          assertAllowed(runGuard(commandPayload(harness, command)), harness, `unmarked ${command}`);
+        }
+        const writeToolNames = harness === 'antigravity' ? ['Write', 'Edit', 'MultiEdit'] : ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+        for (const toolName of writeToolNames) {
+          assertAllowed(runGuard(writePayload(harness, outsideWritePath, toolName)), harness, `unmarked ${toolName} ${outsideWritePath}`);
+          assertAllowed(runGuard(writePayload(harness, relativeOutsideWritePath, toolName)), harness, `unmarked ${toolName} ${relativeOutsideWritePath}`);
+        }
+      }
+      assertAllowed(runGuard({}, 'not JSON'), 'claude', 'unmarked unreadable input');
+    }
   }
 
   const targetWorktree = path.join(developerScriptFixtureDirectory, 'target-worktree');

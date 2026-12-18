@@ -31,6 +31,7 @@ log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
 load_commit_identity || exit 1
 cd "$worktree" || exit 1
+mark_developer_run || exit 1
 select_rules "$rules_file" || exit 1
 # The install.sh fallback copies skills without the manifest, so the version is optional.
 read_plugin_version
