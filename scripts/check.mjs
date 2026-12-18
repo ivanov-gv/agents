@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1069,6 +1069,91 @@ for (const runnerScriptName of runnerScriptNames) {
 for (const script of shellScripts) {
   const sh = spawnSync('bash', ['-n', script], {stdio: 'inherit'});
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
+}
+
+const watchDevScript = path.join(developerScriptDirectory, 'watch-dev.sh');
+const hardStopScript = path.join(developerScriptDirectory, 'hard-stop.sh');
+const developerScriptFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-developer-scripts-fixtures-'));
+let fakeDeveloper;
+let fakeChildPid;
+let unrelatedSleep;
+try {
+  const watchLogDirectory = path.join(developerScriptFixtureDirectory, 'logs');
+  fs.mkdirSync(watchLogDirectory);
+  const repeatedCommand = 'printf repeated';
+  const fixtureCommands = ['git commit -m fixture', 'git push origin main', ...Array(4).fill(repeatedCommand)];
+  const claudeToolUse = command => JSON.stringify({
+    type: 'assistant',
+    message: {content: [{type: 'tool_use', name: 'Bash', input: {command}}]},
+  });
+  const watchSamples = [
+    {name: 'junie', lines: [...fixtureCommands.map(command => `Running: ${command}`), 'TASK RESULT: complete']},
+    {name: 'agy', lines: [...fixtureCommands.map(command => JSON.stringify({state: 'ACTIVE', CommandLine: command})), 'TASK RESULT: complete']},
+    {name: 'opencode', lines: [...fixtureCommands.map(command => `$ ${command}`), 'TASK RESULT: complete']},
+    {name: 'claude', lines: [...fixtureCommands.map(claudeToolUse), 'TASK RESULT: complete']},
+  ];
+  for (const sample of watchSamples) fs.writeFileSync(path.join(watchLogDirectory, `${sample.name}.log`), `${sample.lines.join('\n')}\n`);
+  fs.writeFileSync(path.join(watchLogDirectory, 'claude-result.log'), `${JSON.stringify({type: 'result', result: 'complete'})}\n`);
+  fs.writeFileSync(path.join(watchLogDirectory, 'status-probe.log'), `${Array(4).fill('Running: git status').join('\n')}\n`);
+
+  const watchNames = [...watchSamples.map(sample => sample.name), 'claude-result', 'status-probe'];
+  const watchRun = spawnSync('timeout', ['--kill-after=1s', '3s', 'sh', watchDevScript, '--once', ...watchNames], {
+    encoding: 'utf8',
+    env: {...process.env, AGENTS_LOG_DIR: watchLogDirectory},
+  });
+  if (watchRun.error || watchRun.status !== 0) {
+    fail(`watch-dev fixture must complete one scan: ${watchRun.error ?? `exit ${watchRun.status}: ${watchRun.stderr.trim()}`}`);
+  } else {
+    const expectedEvents = watchSamples.flatMap(({name}) => [
+      `FORBIDDEN ${name}: git push origin main`,
+      `LOOP ${name}: ${repeatedCommand}`,
+      `COMMIT ${name}: git commit -m fixture`,
+      `EXIT ${name}: TASK RESULT written`,
+    ]);
+    expectedEvents.push('EXIT claude-result: TASK RESULT written');
+    const actualEvents = watchRun.stdout.trim().split('\n').filter(Boolean);
+    for (const event of expectedEvents) if (!actualEvents.includes(event)) fail(`watch-dev fixture is missing ${JSON.stringify(event)}`);
+    for (const event of actualEvents) if (!expectedEvents.includes(event)) fail(`watch-dev fixture emitted unexpected ${JSON.stringify(event)}`);
+    if (actualEvents.some(event => event.startsWith('LOOP status-probe:'))) fail('watch-dev fixture must not treat repeated git status probes as a loop');
+  }
+
+  const targetWorktree = path.join(developerScriptFixtureDirectory, 'target-worktree');
+  const unrelatedWorktree = path.join(developerScriptFixtureDirectory, 'unrelated-worktree');
+  fs.mkdirSync(targetWorktree);
+  fs.mkdirSync(unrelatedWorktree);
+  fakeDeveloper = spawn('bash', ['-c', "exec -a 'junie-app/bin/junie --skip-update-check' sh -c 'sleep 300; wait'"], {
+    cwd: targetWorktree,
+    stdio: 'ignore',
+  });
+  unrelatedSleep = spawn('sleep', ['300'], {cwd: unrelatedWorktree, stdio: 'ignore'});
+  for (let attempt = 0; attempt < 40 && !fakeChildPid; attempt++) {
+    const childProcesses = spawnSync('ps', ['-o', 'pid=', '--ppid', String(fakeDeveloper.pid)], {encoding: 'utf8'});
+    fakeChildPid = childProcesses.stdout.trim().split(/\s+/)[0];
+    if (!fakeChildPid) spawnSync('sleep', ['0.05']);
+  }
+  if (!fakeChildPid) {
+    fail('hard-stop fixture could not start a child under the fake developer');
+  } else {
+    const hardStopRun = spawnSync('sh', [hardStopScript, '--stop-now', targetWorktree], {encoding: 'utf8', timeout: 5000});
+    if (hardStopRun.error || hardStopRun.status !== 0) {
+      fail(`hard-stop fixture must stop the target worktree: ${hardStopRun.error ?? `exit ${hardStopRun.status}: ${hardStopRun.stderr.trim()}`}`);
+    } else {
+      const processState = pid => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {encoding: 'utf8'}).stdout.trim();
+      const isRunning = state => state !== '' && !state.startsWith('Z');
+      for (let attempt = 0; attempt < 20 && (isRunning(processState(fakeDeveloper.pid)) || isRunning(processState(fakeChildPid))); attempt++) {
+        spawnSync('sleep', ['0.05']);
+      }
+      if (isRunning(processState(fakeDeveloper.pid))) fail('hard-stop fixture left the target developer running');
+      if (isRunning(processState(fakeChildPid))) fail('hard-stop fixture left the developer child running');
+      if (!isRunning(processState(unrelatedSleep.pid))) fail('hard-stop fixture stopped an unrelated process in another worktree');
+    }
+  }
+} finally {
+  for (const processPid of [fakeChildPid, unrelatedSleep?.pid, fakeDeveloper?.pid]) {
+    if (!processPid) continue;
+    try { process.kill(Number(processPid), 'SIGTERM'); } catch {}
+  }
+  fs.rmSync(developerScriptFixtureDirectory, {recursive: true, force: true});
 }
 
 const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');
