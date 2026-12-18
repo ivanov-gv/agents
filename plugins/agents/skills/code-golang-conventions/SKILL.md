@@ -6,8 +6,8 @@ description: How Go code reads and performs inside a function or type. Naming, m
 # Go conventions
 
 Project instructions win where they differ: follow them and report the conflict as a warning. Errors and logs follow
-`code-golang-errors`, packages and types `code-golang-structure`. Examples: [conventions](../../docs/golang/conventions.md),
-[efficient defaults](../../docs/golang/efficient-defaults.md).
+`code-golang-errors`, packages and types `code-golang-structure`. Examples: [conventions](references/conventions.md),
+[efficient defaults](references/efficient-defaults.md).
 
 ## Rules
 

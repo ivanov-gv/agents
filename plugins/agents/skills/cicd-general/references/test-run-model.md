@@ -1,6 +1,6 @@
 ---
 summary: How one workflow runs identical steps in production and test-run mode, and why it is safe.
-rules: ../../skills/cicd-general/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-04
 ---
 
@@ -84,7 +84,7 @@ test-run steps "no-op" — that defeats the purpose of exercising the same code 
 This model has a big disadvantage: outputs don't work because of the YAML anchors. Two jobs
 share the same steps and envs list, but the default one needs to reference `needs.previous-job.outputs` and the
 test-run one needs to reference `needs.previous-job-test-run.outputs`. For the GitHub Actions workaround, see
-[outputs in test-run pairs](github-test-run-outputs.md).
+[outputs in test-run pairs](../../cicd-github/references/github-test-run-outputs.md).
 
 ## When a step has no test destination
 
@@ -98,5 +98,5 @@ testing can cost more than it saves. The options are:
   run, and target. Keep real twins for every earlier job. The publish step is then first exercised on a real merge, so
   record the exception and when to revisit it, such as moving to another provider.
 
-A complete workflow using this model: [example GitHub workflow](github-example-workflow.md). In a monorepo:
-[monorepo pipelines](github-monorepo.md).
+A complete workflow using this model: [example GitHub workflow](../../cicd-github/references/github-example-workflow.md). In a monorepo:
+[monorepo pipelines](../../cicd-github/references/github-monorepo.md).

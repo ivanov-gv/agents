@@ -27,7 +27,7 @@ Developer harnesses keep their own copies, and an old copy silently lacks newer 
 The content is split three ways, following the knowledge / rules / procedures model:
 
 - **Skills** (`skills/<name>/SKILL.md`) hold rules and procedures: short, prescriptive, with bad/good examples.
-- **Docs** (`docs/`, [index](plugins/agents/docs/README.md)) hold knowledge: rationale, diagrams, long examples, and reference layouts. Skills link to them, and agents read a doc only when the task needs it.
+- **References** (`skills/<name>/references/`) hold the knowledge each skill explains; [docs/README.md](plugins/agents/docs/README.md) indexes them all. Skills link to references, and agents read a doc only when the task needs it.
 - **Checks** belong in each project's linters, Make targets, git hooks and CI. Once a check enforces a rule, its prose can go.
 
 | Kind | How it is used | Skills |
@@ -57,7 +57,7 @@ For OpenCode or other agents without plugin support:
 
 ```bash
 git clone https://github.com/ivanov-gv/agents.git
-./agents/install.sh --target /path/to/project                 # .agents/skills/<name>/SKILL.md + .agents/docs/
+./agents/install.sh --target /path/to/project                 # .agents/skills/<name>/SKILL.md + references/; docs index in .agents/docs/
 ./agents/install.sh --target /path/to/project --claude-rules  # plus .claude/rules with paths frontmatter
 ./agents/install.sh --codex-agents                            # only the Codex reviewer, into ~/.codex/agents
 ```
@@ -78,7 +78,8 @@ plugins/agents/
   guidelines.json                   path scopes of the must-follow skills
   hooks/hooks.json                  Claude Code hooks (brief-checklist)
   skills/<name>/SKILL.md            rules and procedures
-  docs/                             knowledge linked from skills (index: docs/README.md)
+  skills/<name>/references/         skill-specific knowledge (index: docs/README.md)
+  docs/                             index of every reference
   agents/compliance-reviewer.md     Claude reviewer agent
   codex/agents/*.toml               Codex reviewer agent (installed by install.sh --codex-agents)
 scripts/check.mjs                   validation

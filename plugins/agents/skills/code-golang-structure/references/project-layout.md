@@ -1,6 +1,6 @@
 ---
 summary: Reference layout of a Go service - directories, file names, and how a request flows through the layers.
-rules: ../../skills/code-golang-structure/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 
@@ -31,7 +31,7 @@ updated: 2026-12-17
 - `deploy/` — Deployment configuration (Dockerfile, etc.).
 - `docs/` — Documentation and resources.
 - `.env.example` — Template for required environment variables. Copy to `.env` and fill in values. `.env` is gitignored
-  and loaded by `Makefile` via `include .env`. See [service runtime](service-runtime.md).
+  and loaded by `Makefile` via `include .env`. See [service runtime](../../code-golang-docker/references/service-runtime.md).
 
 Every folder directly under `internal/` is a category (a type of structure such as `service/`, `client/`, `model/`),
 never an individual package. Individual packages live one level deeper inside their category folder. `app/` and

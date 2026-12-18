@@ -6,8 +6,8 @@ description: "Platform-neutral CI/CD rules: three ways to run every pipeline, te
 # CI/CD pipeline rules
 
 Rules for CI/CD pipelines and reusable components on any platform. Platform skills add specifics, for example
-`cicd-github`. Background and examples: [CI vs CD](../../docs/cicd/ci-vs-cd.md),
-[test-run model](../../docs/cicd/test-run-model.md), [env blocks](../../docs/cicd/env-blocks.md).
+`cicd-github`. Background and examples: [CI vs CD](references/ci-vs-cd.md),
+[test-run model](references/test-run-model.md), [env blocks](references/env-blocks.md).
 
 ## Every workflow
 

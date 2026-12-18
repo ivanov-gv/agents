@@ -7,7 +7,7 @@ description: Go error and log texts. Wrap with the called function and its param
 
 Project instructions win where they differ: follow them and report the conflict as a warning. Every error and log line
 has a pointer (the called function), context (its parameters) and a result (the cause). Examples and reasons:
-[errors and logging](../../docs/golang/errors-and-logging.md).
+[errors and logging](references/errors-and-logging.md).
 
 ## Rules
 

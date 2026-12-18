@@ -1,13 +1,14 @@
 ---
 summary: A complete CI workflow (from zpcg) that follows the CI/CD rules - tag/manual triggers, test-run switch, anchored job pair.
-rules: ../../skills/cicd-github/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-01
 ---
 
 # Example GitHub workflow: CI push to GHCR
 
 Builds the image and pushes it to the dev registry (GHCR). The test-run job runs the same steps with read-only package
-permissions in the `test-run` environment. See [test-run model](test-run-model.md) and [CI vs CD](ci-vs-cd.md).
+permissions in the `test-run` environment. See [test-run model](../../cicd-general/references/test-run-model.md) and
+[CI vs CD](../../cicd-general/references/ci-vs-cd.md).
 
 ```yaml
 

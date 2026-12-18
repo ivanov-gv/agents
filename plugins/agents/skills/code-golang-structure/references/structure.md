@@ -1,6 +1,6 @@
 ---
 summary: Examples and reasons for the Go structure rules - services, models, outside-API structs, mappers and constructors.
-rules: ../../skills/code-golang-structure/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

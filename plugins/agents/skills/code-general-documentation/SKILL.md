@@ -47,7 +47,7 @@ Guidelines:
 
 AGENTS.md is the canonical entry point for coding agents: Codex reads it natively and Claude Code reads it as project
 instructions. If a `CLAUDE.md` is needed, it contains only `@AGENTS.md` plus Claude-only notes. Background on loading
-and evidence: [agent instructions](../../docs/agents/agent-instructions.md).
+and evidence: [agent instructions](references/agent-instructions.md).
 
 The root AGENTS.md is a short map, about 60–100 lines. In a repository without code, such as a wiki, follow the steps of
 the work instead of this list, and keep the hard rules:
@@ -71,7 +71,7 @@ Rules:
   rules, within the size limit, or make it a check.
 - Prefer enforcement over prose: if a rule can be a linter, test, or CI check, make it one and delete the sentence.
 - Do not generate AGENTS.md wholesale with an LLM: generated files made agents worse
-  ([evidence](../../docs/agents/agent-instructions.md#evidence)). An agent may draft one only if the owner decides each
+  ([evidence](references/agent-instructions.md#evidence)). An agent may draft one only if the owner decides each
   rule and edits the text.
 - Be concise — every line consumes context window. Prefer terse rules to verbose explanations.
 - Be prescriptive — write rules the agent can follow mechanically ("use X", "never do Y"), not vague advice

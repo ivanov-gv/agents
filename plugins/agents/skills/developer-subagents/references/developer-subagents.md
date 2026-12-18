@@ -1,6 +1,6 @@
 ---
 summary: Measured comparison of developer subagents (opencode models, Junie, Antigravity) and the incidents behind the lead's review rules.
-rules: ../../skills/developer-subagents/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

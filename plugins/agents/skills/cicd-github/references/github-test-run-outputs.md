@@ -1,12 +1,12 @@
 ---
 summary: Why job outputs break in GitHub Actions test-run pairs, and the fix - a duplicated env block per twin.
-rules: ../../skills/cicd-github/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-01
 ---
 
 # Outputs in GitHub Actions test-run pairs
 
-Background: [test-run model](test-run-model.md).
+Background: [test-run model](../../cicd-general/references/test-run-model.md).
 
 ## Outputs don't work
 

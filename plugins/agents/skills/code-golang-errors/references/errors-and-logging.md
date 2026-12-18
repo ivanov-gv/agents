@@ -1,6 +1,6 @@
 ---
 summary: Examples and reasons for the Go error and log rules - the wrap pattern, own-check errors, dropped errors, log lines and protocol boundaries.
-rules: ../../skills/code-golang-errors/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

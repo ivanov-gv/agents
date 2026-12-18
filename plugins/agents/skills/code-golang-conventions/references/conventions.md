@@ -1,6 +1,6 @@
 ---
 summary: Examples and reasons for the Go conventions - options instead of pointers, guard clauses, step comments and short mutex sections.
-rules: ../../skills/code-golang-conventions/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

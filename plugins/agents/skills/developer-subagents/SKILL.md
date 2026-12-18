@@ -8,7 +8,7 @@ description: Lead a developer subagent (Claude Code, Junie, Antigravity, opencod
 You are the team lead. The developer, another agent run from the shell, writes the code; you write the task, review the
 result by evidence, and run the heavy checks. Merge only where the owner allows it. Measurements and incidents behind
 these rules:
-[developer subagents](../../docs/agents/developer-subagents.md).
+[developer subagents](references/developer-subagents.md).
 
 ## Which developer
 
@@ -90,7 +90,7 @@ limits.
 - Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done. In
   Claude Code: the Agent tool with `agents:compliance-reviewer` and a `model` per call. Put the request and the rules
   in its prompt; nothing else reliably reaches a subagent
-  ([how rules reach agents](../../docs/agents/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
+  ([how rules reach agents](references/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
 - Recheck the result as the owner will see it. A preview for approval is the build dev will run (see `cicd-general`,
   approval is artifact identity); after merge, compare dev with the approved artifact and screenshots. A PR claim
   names the check that proves it on the real artifact.

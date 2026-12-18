@@ -1,6 +1,6 @@
 ---
 summary: Why CI and CD are split into devs' and ops' zones, how artifacts flow from the dev registry to pre/prod, and a worked example for static sites as OCI artifacts.
-rules: ../../skills/cicd-general/SKILL.md
+rules: ../SKILL.md
 updated: 2026-11-23
 ---
 

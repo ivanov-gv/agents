@@ -1,6 +1,6 @@
 ---
 summary: Why the allocation-aware Go defaults hold from the first version - preallocation, values over pointers, strings, interfaces and JSON streams - and how to see what escapes.
-rules: ../../skills/code-golang-conventions/SKILL.md
+rules: ../SKILL.md
 updated: 2026-12-17
 ---
 

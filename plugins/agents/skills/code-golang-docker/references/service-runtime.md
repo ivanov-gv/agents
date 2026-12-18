@@ -1,6 +1,6 @@
 ---
 summary: How Go services are configured, packaged and told which environment they run in - env vars, .env, Dockerfile stages, ENVIRONMENT.
-rules: ../../skills/code-golang-docker/SKILL.md
+rules: ../../code-golang-docker/SKILL.md
 updated: 2026-11-01
 ---
 

@@ -7,7 +7,7 @@ description: Where Go code goes and what each piece may do. The base layout and 
 
 Project instructions win where they differ: follow them and report the conflict as a warning. The layout below is a
 base, not a list of every allowed layer (GO-STR-18). Every directory and the request flow:
-[project layout](../../docs/golang/project-layout.md). Examples: [structure](../../docs/golang/structure.md).
+[project layout](references/project-layout.md). Examples: [structure](references/structure.md).
 
 ## Rules
 
@@ -38,7 +38,7 @@ base, not a list of every allowed layer (GO-STR-18). Every directory and the req
 - **GO-STR-12** Helpers that belong to no service go to `internal/utils/<concern>`; helpers of one domain to that
   domain's `utils`.
 - **GO-STR-13** Behaviour that differs per environment (`ENVIRONMENT=PROD|PREPROD`) is chosen only in the server layer.
-  Runtime configuration comes only from environment variables ([service runtime](../../docs/golang/service-runtime.md)).
+  Runtime configuration comes only from environment variables ([service runtime](../code-golang-docker/references/service-runtime.md)).
 - **GO-STR-14** A service in production exposes `/healthz` (liveness) and `/readyz` (readiness) as separate checks, and
   shuts down gracefully on `SIGTERM` within a timeout.
 - **GO-STR-15** Business logic reaches each connector through an interface it declares (GO-CONV-8), so tests replace
