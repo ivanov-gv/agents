@@ -45,11 +45,12 @@ block the lead.
 | --- | --- | --- |
 | `developer-guard` | developer runs | Blocks the commands in [forbidden-commands.ere](plugins/agents/hooks/forbidden-commands.ere) (agent CLIs, `git push`, skipped git hooks, `pkill`, global installs, `sudo`) and file writes outside the worktree and `/tmp`. The watchdog reports the same list. |
 | `config-protection` | always | An edit to an existing linter or formatter config is denied in a developer run; elsewhere Claude Code asks the owner. Ported from the MIT-licensed ecc plugin ([notices](plugins/agents/hooks/THIRD_PARTY.md)). |
-| `destructive-gate` | always | `rm -r` outside `/tmp` and `.build/`, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` and `git branch -D` stop the first time in a session until the agent states the targets and how to undo them. |
+| `destructive-gate` | always | `rm -r` outside `/tmp` and `.build/`, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` and `git branch -D` stop the first time in a session until the agent states the targets and how to undo them; the same command then runs for the rest of the session. |
 | `brief-checklist` | Claude Code | Puts the brief rules and step limits of `developer-subagents` in front of the lead when it starts a developer run. |
 | `session-limits` | Claude Code | Puts the same limits back after a context compaction. |
 
-A hook is one layer, never the only gate: it misses edits an agent makes through a script, and a loaded rule does not
+A hook is one layer, never the only gate: it misses edits an agent makes through a script or a shell redirection,
+and commands hidden inside `bash -c` or another interpreter, and a loaded rule does not
 prove it was followed. Reviewers, each project's git hooks and CI remain the checks.
 
 ### Compliance review

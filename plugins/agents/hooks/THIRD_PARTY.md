@@ -25,3 +25,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The ecc fact-forcing gate and pre-compact summary were not ported. `destructive-gate.mjs` keeps the gate's idea for
+destructive commands only, and `session-limits.mjs` restores the lead's limits after compaction instead of asking a
+model for a summary.
