@@ -3,18 +3,23 @@
 #   STALL     the log has not grown for STALL_MINUTES (default 20)
 #   FORBIDDEN a command the developer rules forbid (agent CLIs, push, --no-verify, kill by pattern, global installs)
 #   LOOP      the same command started REPEAT_LIMIT times (default 4) in a row
-#   COMMIT    a commit was made
+#   COMMIT    the command text contains "git commit" (even if a hook refuses it)
 #   DIGEST    every DIGEST_MINUTES (default 25, inside one 30-minute Monitor window): the last commands, for a check against the brief
 #   EXIT      the log stopped growing because the run ended (TASK RESULT seen)
-# Usage: watch-dev.sh [--once] <log name>...   (logs in ~/.agents/logs)
+# Usage: watch-dev.sh <log name>... | watch-dev.sh --once <log name>...   (logs in ~/.agents/logs)
 set -u
+
+usage() {
+  printf 'Usage: %s <log name>... | %s --once <log name>...\n' "$0" "$0" >&2
+}
+
 once=false
 if [ "${1:-}" = --once ]; then
   once=true
   shift
 fi
-if [ "$once" = true ] && [ "$#" -eq 0 ]; then
-  printf 'Usage: %s --once <log name>...\n' "$0" >&2
+if [ "$#" -eq 0 ]; then
+  usage
   exit 2
 fi
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
@@ -23,9 +28,19 @@ digest_seconds=$(( ${DIGEST_MINUTES:-25} * 60 ))
 repeat_limit=${REPEAT_LIMIT:-4}
 # Status probes repeat on purpose; only real work repeated counts as a loop.
 benign='^(free -h|git status|git diff|git log|ls|pwd|date)'
-forbidden='(codex|claude|opencode|junie|agy) (exec|run|-p|--print|--task)( |$)|git push|--no-verify|core\.hooksPath|pkill|killall|npm (install|i) -g|pip install|sudo '
+command_start='(^|&&|\|\||;|\||\$\()[[:space:]]*'
+command_path='([^[:space:]]*/)?'
+forbidden="${command_start}${command_path}(codex|claude|opencode|junie|agy)[[:space:]]+(exec|run|-p|--print|--task)([[:space:]]|$)"
+forbidden="$forbidden|${command_start}${command_path}git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?push([[:space:]]|$)"
+forbidden="$forbidden|${command_start}${command_path}git[[:space:]]+commit[^;&|$]*--no-verify"
+forbidden="$forbidden|${command_start}${command_path}git[^;&|$]*core\.hooksPath"
+forbidden="$forbidden|${command_start}${command_path}(pkill|killall)([[:space:]]|$)"
+forbidden="$forbidden|${command_start}${command_path}npm[[:space:]]+(install|i)[[:space:]]+-g([[:space:]]|$)"
+forbidden="$forbidden|${command_start}${command_path}pip[[:space:]]+install([[:space:]]|$)"
+forbidden="$forbidden|${command_start}${command_path}sudo[[:space:]]"
 state_dir=$(mktemp -d)
 trap 'rm -rf "$state_dir"' EXIT
+trap 'exit 1' TERM INT HUP
 
 # Junie colours its log; plain text keeps the patterns simple.
 plain() { sed 's/\x1b\[[0-9;]*m//g' "$1"; }
@@ -35,7 +50,7 @@ commands_of() {
 const readline = require('node:readline');
 const input = readline.createInterface({input: require('node:fs').createReadStream(process.argv[2])});
 const printCommand = command => {
-  const normalizedCommand = command.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const normalizedCommand = command.replace(/\s+/g, ' ').trim();
   if (normalizedCommand) process.stdout.write(`${normalizedCommand}\n`);
 };
 input.on('line', line => {
@@ -97,7 +112,7 @@ while :; do
     total=$(wc -l < "$state_dir/$name.all")
     if [ "$total" -gt "$seen" ]; then
       tail -n +"$((seen + 1))" "$state_dir/$name.all" | grep -E "$forbidden" | while read -r line; do
-        echo "FORBIDDEN $name: $line"
+        printf 'FORBIDDEN %s: %.300s\n' "$name" "$line"
       done
       echo "$total" > "$state_dir/$name.seen"
       # A loop is the same real command several times in a row; an edit-and-verify cycle has other steps between.
