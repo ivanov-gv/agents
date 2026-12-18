@@ -22,12 +22,13 @@ You report how one project fits this plugin. The project owner decides what to c
 
 ## What to check
 
-1. **Contradictions** (PSET-3). For each language the project uses, compare its guide with the plugin skills for the
-   same paths ([guidelines.json](../../guidelines.json)). Typical: an error-message format, a logging library, a test
+1. **Contradictions** (PSET-3). For each guide the project has, compare it with every plugin skill whose paths match
+   ([guidelines.json](../../guidelines.json)), the general ones (`code-general`, `code-general-testing`) included. Typical: an error-message format, a logging library, a test
    layout, a line limit.
 2. **Delegations.** Instructions that send the agent to a skill of this plugin ("follow `code-golang-testing`"). List
    them; check each named skill exists in this plugin's `skills/` folder.
 3. **Gaps.**
+   - Agent instructions: a tracked root `AGENTS.md` that names the checks and the guides.
    - Guideline manifest: a JSON file that maps the project's guideline files to path globs (below).
    - Fast and full checks: one documented command for a quick check of one component, one for everything.
    - Linters for the mechanical rules: formatting, imports, unused code, the language linter with a config file.
