@@ -1833,6 +1833,31 @@ try {
         assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, 'src/a.js')), `config-protection ${harness} src/a.js`);
         assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, '.prettierrc')), `config-protection ${harness} new .prettierrc`);
       }
+      const antigravityEditFileConfigPayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-edit-file',
+        toolCall: {name: 'edit_file', args: {Path: '.eslintrc.json', TargetFile: 'src/a.js'}},
+      };
+      assertHookDenied(runHook('config-protection.mjs', antigravityEditFileConfigPayload), 'antigravity', 'config-protection Antigravity edit_file args.Path');
+      const antigravityAbsolutePathConfigPayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-absolute-path',
+        toolCall: {name: 'edit_file', args: {AbsolutePath: path.join(hookWorktree, '.eslintrc.json')}},
+      };
+      assertHookDenied(runHook('config-protection.mjs', antigravityAbsolutePathConfigPayload), 'antigravity', 'config-protection Antigravity edit_file args.AbsolutePath');
+      const antigravityWriteFileOutsidePayload = {
+        cwd: hookWorktree,
+        conversationId: 'guard-antigravity-write-file',
+        toolCall: {name: 'write_file', args: {Path: `/var/tmp/agents-outside-${process.pid}.txt`}},
+      };
+      assertHookDenied(runHook('developer-guard.mjs', antigravityWriteFileOutsidePayload), 'antigravity', 'developer-guard Antigravity write_file outside worktree');
+      const antigravityEditFileSourcePayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-edit-source',
+        toolCall: {name: 'edit_file', args: {Path: 'src/a.js'}},
+      };
+      assertHookAllowed(runHook('config-protection.mjs', antigravityEditFileSourcePayload), 'config-protection Antigravity edit_file src/a.js');
+      assertHookAllowed(runHook('developer-guard.mjs', antigravityEditFileSourcePayload), 'developer-guard Antigravity edit_file src/a.js');
       const multiEditPayload = makeWritePayload('claude', 'src/a.js', 'MultiEdit');
       multiEditPayload.tool_input.edits = [{file_path: '.eslintrc.json'}];
       assertHookDenied(runHook('config-protection.mjs', multiEditPayload), 'claude', 'config-protection MultiEdit entry target');

@@ -76,12 +76,7 @@ const protectedPatterns = [
 const hookInput = readHookInput();
 if (hookInput.inputError || !hookInput.isPayloadObject) process.exit(0);
 
-const writeToolNames = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-const antigravityWriteToolNames = new Set(['write_to_file', 'replace_file_content', 'multi_replace_file_content']);
-const isWriteTool = hookInput.antigravityPayload
-  ? antigravityWriteToolNames.has(hookInput.toolName)
-  : writeToolNames.has(hookInput.toolName);
-if (!isWriteTool) process.exit(0);
+if (!hookInput.isWriteTool) process.exit(0);
 
 const developerRun = developerRunContext(hookInput);
 

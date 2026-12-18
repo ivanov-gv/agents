@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {developerRunContext, readHookInput} from './hook-input.mjs';
 
 const hookInput = readHookInput();
-const {antigravityPayload, command, inputError, isPayloadObject, targetPaths, toolName, workingDirectory} = hookInput;
+const {antigravityPayload, command, inputError, isPayloadObject, isWriteTool, targetPaths, toolName, workingDirectory} = hookInput;
 const guardDirectory = path.dirname(fileURLToPath(import.meta.url));
 const forbiddenCommandsFile = path.join(guardDirectory, 'forbidden-commands.ere');
 const developerRun = developerRunContext(hookInput);
@@ -41,9 +41,7 @@ if (inputError || !isPayloadObject) {
     }
   }
 
-  const writeToolNames = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-  const antigravityWriteToolNames = new Set(['write_to_file', 'replace_file_content', 'multi_replace_file_content']);
-  if (!isBlocked && (antigravityPayload ? antigravityWriteToolNames.has(toolName) : writeToolNames.has(toolName))) {
+  if (!isBlocked && isWriteTool) {
     if (targetPaths.length === 0) {
       block('Unable to inspect write target.');
     } else {

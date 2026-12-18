@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 
+const claudeAndJunieWriteToolNames = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
+const antigravityWriteToolNames = new Set(['edit_file', 'write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']);
+
 export function readHookInput() {
   let payload;
   let inputError;
@@ -30,15 +33,21 @@ export function readHookInput() {
   const workspaceWorkingDirectory = typeof workspacePath === 'string' && workspacePath ? workspacePath : process.cwd();
   const requestedWorkingDirectory = projectPath ?? cwd ?? workspaceWorkingDirectory;
   const sharedTargetPath = toolInput.file_path ?? toolInput.notebook_path ?? toolInput.file;
+  const antigravityTargetPath = [toolCall.args?.Path, toolCall.args?.TargetFile, toolCall.args?.AbsolutePath]
+    .find(targetPath => typeof targetPath === 'string' && targetPath);
   const targetPaths = antigravityPayload
-    ? [toolCall.args?.TargetFile]
+    ? [antigravityTargetPath]
     : [sharedTargetPath, ...(Array.isArray(toolInput.edits) ? toolInput.edits.map(edit => edit?.file_path ?? sharedTargetPath) : []), ...patchTargetPaths];
+  const isWriteTool = antigravityPayload
+    ? antigravityWriteToolNames.has(reportedToolName)
+    : claudeAndJunieWriteToolNames.has(reportedToolName);
 
   return {
     antigravityPayload,
     command: antigravityPayload ? toolCall.args?.CommandLine : toolInput.command,
     eventName: payload?.hook_event_name ?? payload?.hookEventName,
     inputError,
+    isWriteTool,
     isPayloadObject,
     payload,
     sessionId: typeof payload?.session_id === 'string' && payload.session_id
