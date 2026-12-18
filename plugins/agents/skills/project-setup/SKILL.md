@@ -51,7 +51,8 @@ project's rules for a change the way they pick this plugin's skills:
 ```
 
 `source` is a path from the project root; `paths` uses the same globs as this plugin's `guidelines.json`; `requires`
-is optional and means the same. Other fields are ignored. A project that already keeps a file of this shape elsewhere
+is optional and means the same. Other fields are ignored. A `source` must be a file inside the project, and an
+invalid manifest stops every runner step until it is fixed. A project that already keeps a file of this shape elsewhere
 (for example to generate its own rules) links it to `.agents/guidelines.json`; report that link as the smallest fix.
 
 ## Report format
