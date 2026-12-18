@@ -23,7 +23,53 @@ function readSkillRules(skill) {
   return lines.slice(rulesIndex + 1, nextSectionIndex < 0 ? undefined : nextSectionIndex).join('\n').trim();
 }
 
-const requestedSkills = [...new Set(process.argv.slice(2))];
+function globToRegExp(glob) {
+  let source = '^';
+  for (let index = 0; index < glob.length; index++) {
+    const character = glob[index];
+    if (character === '*' && glob[index + 1] === '*') {
+      if (glob[index + 2] === '/') {
+        source += '(?:.*/)?';
+        index += 2;
+      } else {
+        source += '.*';
+        index++;
+      }
+    } else if (character === '*') {
+      source += '[^/]*';
+    } else if (character === '?') {
+      source += '[^/]';
+    } else {
+      source += character.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+  }
+  return new RegExp(`${source}$`);
+}
+
+const commandArguments = process.argv.slice(2);
+const separatorIndex = commandArguments.indexOf('--');
+const pathArguments = commandArguments[0] === '--paths';
+const requestedPaths = pathArguments
+  ? commandArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex)
+  : [];
+const requestedSkills = pathArguments
+  ? (separatorIndex < 0 ? [] : commandArguments.slice(separatorIndex + 1))
+  : (separatorIndex < 0 ? commandArguments : commandArguments.slice(separatorIndex + 1));
+const pathSelectedSkills = [];
+if (requestedPaths.length) {
+  const projectRoot = process.cwd();
+  const guidelinesPath = path.resolve(skillsDirectory, '..', 'guidelines.json');
+  const guidelines = JSON.parse(fs.readFileSync(guidelinesPath, 'utf8')).guidelines;
+  for (const guideline of guidelines) {
+    const pathPatterns = guideline.paths.map(globToRegExp);
+    const matchesRequestedPath = requestedPaths.some(requestedPath => pathPatterns.some(pattern => pattern.test(requestedPath)));
+    if (!matchesRequestedPath) continue;
+    const requiredFilesExist = (guideline.requires ?? []).every(requiredFile => fs.existsSync(path.resolve(projectRoot, requiredFile)));
+    if (requiredFilesExist) pathSelectedSkills.push(guideline.skill);
+  }
+}
+
+const selectedSkills = [...new Set([...pathSelectedSkills, ...requestedSkills])];
 const unknownSkills = requestedSkills.filter(skill => !knownSkills.has(skill));
 if (unknownSkills.length) {
   process.stderr.write(`Unknown skill: ${unknownSkills.join(', ')}\nKnown skills: ${skillNames.join(', ')}\n`);
@@ -31,11 +77,12 @@ if (unknownSkills.length) {
 } else {
   const developerRulesPath = path.resolve(scriptDirectory, '..', 'developer-rules.md');
   const developerRules = fs.readFileSync(developerRulesPath, 'utf8');
-  if (!requestedSkills.length) {
+  process.stderr.write(`select-rules: ${selectedSkills.join(' ')}\n`);
+  if (!selectedSkills.length) {
     process.stdout.write(developerRules);
   } else {
     const output = [developerRules.trimEnd()];
-    for (const skill of requestedSkills) output.push(`# Rules from ${skill}\n${readSkillRules(skill)}`);
+    for (const skill of selectedSkills) output.push(`# Rules from ${skill}\n${readSkillRules(skill)}`);
     process.stdout.write(`${output.join('\n\n')}\n`);
   }
 }

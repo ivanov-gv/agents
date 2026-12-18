@@ -236,6 +236,23 @@ for (const fixture of ruleFixtures) {
 
 const selectRulesScript = path.join(plugin, 'skills/developer-subagents/scripts/select-rules.mjs');
 const developerRules = read('plugins/agents/skills/developer-subagents/developer-rules.md');
+const selectRulesFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-select-rules-fixtures-'));
+const projectWithoutGoModule = path.join(selectRulesFixtureDirectory, 'without-go-module');
+const projectWithGoModule = path.join(selectRulesFixtureDirectory, 'with-go-module');
+fs.mkdirSync(projectWithoutGoModule);
+fs.mkdirSync(projectWithGoModule);
+fs.writeFileSync(path.join(projectWithGoModule, 'go.mod'), 'module fixture\n');
+const wildcardPluginDirectory = path.join(selectRulesFixtureDirectory, 'wildcard-plugin');
+const wildcardSkillsDirectory = path.join(wildcardPluginDirectory, 'skills');
+const wildcardScriptDirectory = path.join(wildcardSkillsDirectory, 'developer-subagents', 'scripts');
+const wildcardCodeSkillDirectory = path.join(wildcardSkillsDirectory, 'code-general');
+fs.mkdirSync(wildcardScriptDirectory, {recursive: true});
+fs.mkdirSync(wildcardCodeSkillDirectory, {recursive: true});
+fs.copyFileSync(selectRulesScript, path.join(wildcardScriptDirectory, 'select-rules.mjs'));
+fs.copyFileSync(path.join(plugin, 'skills/developer-subagents/developer-rules.md'), path.join(wildcardSkillsDirectory, 'developer-subagents/developer-rules.md'));
+fs.copyFileSync(path.join(plugin, 'skills/code-general/SKILL.md'), path.join(wildcardCodeSkillDirectory, 'SKILL.md'));
+fs.writeFileSync(path.join(wildcardPluginDirectory, 'guidelines.json'), JSON.stringify({guidelines: [{skill: 'code-general', paths: ['src/main?.js']}]}));
+const wildcardSelectorScript = path.join(wildcardScriptDirectory, 'select-rules.mjs');
 const selectRulesFixtures = [
   {
     name: 'selected skills',
@@ -278,15 +295,82 @@ const selectRulesFixtures = [
     status: 0,
     check: result => result.stdout === developerRules ? '' : 'must print only developer-rules.md',
   },
+  {
+    name: 'Go source path selects scoped skills in guideline order',
+    args: ['--paths', 'internal/stops/service.go'],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => {
+      const expectedSkills = 'code-general code-golang-conventions code-golang-errors code-golang-structure';
+      if (result.stderr !== `select-rules: ${expectedSkills}\n`) return `stderr must report ${expectedSkills}`;
+      if (!result.stdout.includes('**GO-STR-1**')) return 'output must include code-golang-structure rules';
+      return '';
+    },
+  },
+  {
+    name: 'Go test path does not select gated skills without go.mod',
+    args: ['--paths', 'internal/stops/service_test.go'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure\n'
+      ? '' : 'must omit code-golang-testing when go.mod is absent',
+  },
+  {
+    name: 'Go test path selects gated skills with go.mod',
+    args: ['--paths', 'internal/stops/service_test.go'],
+    cwd: projectWithGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
+      ? '' : 'must select code-golang-testing when go.mod exists',
+  },
+  {
+    name: 'root README path precedes explicitly named skill',
+    args: ['--paths', 'README.md', '--', 'code-general'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general-documentation code-general\n'
+      ? '' : 'must select matching guidelines before explicitly named skills',
+  },
+  {
+    name: 'unmatched path with no skills prints only developer rules',
+    args: ['--paths', 'internal/stops/unknown.txt'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stdout === developerRules && result.stderr === 'select-rules: \n'
+      ? '' : 'must print only developer rules and report an empty selection',
+  },
+  {
+    name: 'question wildcard matches one character',
+    script: wildcardSelectorScript,
+    args: ['--paths', 'src/main1.js'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general\n' && result.stdout.includes('**GEN-1**')
+      ? '' : 'must match exactly one character with ?',
+  },
+  {
+    name: 'question wildcard does not match multiple characters',
+    script: wildcardSelectorScript,
+    args: ['--paths', 'src/main10.js'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stdout === developerRules && result.stderr === 'select-rules: \n'
+      ? '' : '? must match exactly one character',
+  },
 ];
-for (const fixture of selectRulesFixtures) {
-  const result = spawnSync(process.execPath, [selectRulesScript, ...fixture.args], {encoding: 'utf8'});
-  if (result.error || result.status !== fixture.status) {
-    fail(`select-rules fixture "${fixture.name}" failed: ${result.error ?? `exit ${result.status}, expected ${fixture.status}`}`);
-    continue;
+try {
+  for (const fixture of selectRulesFixtures) {
+    const fixtureScript = fixture.script ?? selectRulesScript;
+    const result = spawnSync(process.execPath, [fixtureScript, ...fixture.args], {encoding: 'utf8', cwd: fixture.cwd});
+    if (result.error || result.status !== fixture.status) {
+      fail(`select-rules fixture "${fixture.name}" failed: ${result.error ?? `exit ${result.status}, expected ${fixture.status}`}`);
+      continue;
+    }
+    const problem = fixture.check(result);
+    if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
   }
-  const problem = fixture.check(result);
-  if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
+} finally {
+  fs.rmSync(selectRulesFixtureDirectory, {recursive: true, force: true});
 }
 
 const runnerFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-runner-fixtures-'));
