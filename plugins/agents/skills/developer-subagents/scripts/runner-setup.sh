@@ -4,8 +4,13 @@
 # The author file should set only GIT_* variables; all variables it sets are exported to the developer.
 
 mark_developer_run() {
-  if ! developer_run_marker=$(git rev-parse --path-format=absolute --git-path agents-developer-run 2>/dev/null); then
-    echo "Cannot locate developer-run marker in $PWD" >&2
+  if ! AGENTS_DEVELOPER_WORKTREE=$(git rev-parse --show-toplevel 2>/dev/null); then
+    echo "Cannot locate developer worktree in $PWD" >&2
+    return 1
+  fi
+  export AGENTS_DEVELOPER_WORKTREE
+  if ! developer_run_marker=$(git -C "$AGENTS_DEVELOPER_WORKTREE" rev-parse --path-format=absolute --git-path agents-developer-run 2>/dev/null); then
+    echo "Cannot locate developer-run marker in $AGENTS_DEVELOPER_WORKTREE" >&2
     return 1
   fi
   trap 'unmark_developer_run' EXIT

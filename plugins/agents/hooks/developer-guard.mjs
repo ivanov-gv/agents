@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -49,13 +50,42 @@ if (inputError || !isPayloadObject) {
         const relativePath = path.relative(directory, targetPath);
         return relativePath === '' || (relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath));
       };
+      const physicalWorktreeRoot = resolveRealPathWithMissingParents(developerRun.worktreeRoot);
+      const physicalTemporaryDirectory = resolveRealPathWithMissingParents('/tmp');
       const hasOutsideTarget = targetPaths.some(requestedPath => {
         const targetPath = path.resolve(workingDirectory, requestedPath);
-        return !isWithin(developerRun.worktreeRoot, targetPath) && !isWithin('/tmp', targetPath);
+        const physicalTargetPath = resolveRealPathWithMissingParents(targetPath);
+        return !physicalTargetPath || !physicalWorktreeRoot || !physicalTemporaryDirectory ||
+          (!isWithin(physicalWorktreeRoot, physicalTargetPath) && !isWithin(physicalTemporaryDirectory, physicalTargetPath));
       });
       if (hasOutsideTarget) {
         block('Write target is outside the worktree and /tmp.');
       }
     }
+  }
+}
+
+function resolveRealPathWithMissingParents(targetPath) {
+  let existingPath = path.resolve(targetPath);
+  const missingPathParts = [];
+  while (true) {
+    try {
+      fs.lstatSync(existingPath);
+    } catch (error) {
+      if (error.code !== 'ENOENT') return undefined;
+      const parentPath = path.dirname(existingPath);
+      if (parentPath === existingPath) return undefined;
+      missingPathParts.push(path.basename(existingPath));
+      existingPath = parentPath;
+      continue;
+    }
+
+    let realExistingPath;
+    try {
+      realExistingPath = fs.realpathSync(existingPath);
+    } catch {
+      return undefined;
+    }
+    return path.resolve(realExistingPath, ...missingPathParts.reverse());
   }
 }

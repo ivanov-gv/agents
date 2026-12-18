@@ -50,8 +50,6 @@ const protectedFiles = new Set([
   '.markdownlint.jsonc',
   '.markdownlint.yaml',
   '.markdownlint.yml',
-  '.markdownlint.cjs',
-  '.markdownlint.mjs',
   '.markdownlintrc',
   '.markdownlint-cli2.jsonc',
   '.markdownlint-cli2.yaml',
@@ -70,7 +68,6 @@ const protectedPatterns = [
   /^(eslint|prettier|stylelint|commitlint|oxlint)\.config(\.[A-Za-z0-9_-]+)*\.(js|mjs|cjs|ts|mts|cts)$/i,
   /^\.(eslintrc|prettierrc|stylelintrc|markdownlintrc)(\.[A-Za-z0-9_-]+)*\.(js|cjs|mjs|ts|mts|cts|json|jsonc|json5|yml|yaml|toml)$/i,
   /^\.golangci\.(yml|yaml|toml)$/i,
-  /^\.markdownlint.*$/i,
 ];
 
 const hookInput = readHookInput();

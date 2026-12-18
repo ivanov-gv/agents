@@ -63,8 +63,18 @@ export function readHookInput() {
 }
 
 export function developerRunContext(hookInput) {
+  const markerDirectories = [process.env.AGENTS_DEVELOPER_WORKTREE, hookInput.workingDirectory]
+    .filter(directory => typeof directory === 'string' && directory);
+  for (const directory of new Set(markerDirectories)) {
+    const developerRun = developerRunAt(directory);
+    if (developerRun) return developerRun;
+  }
+  return undefined;
+}
+
+function developerRunAt(directory) {
   const gitPaths = spawnSync('git', [
-    '-C', hookInput.workingDirectory,
+    '-C', directory,
     'rev-parse',
     '--path-format=absolute',
     '--show-toplevel',
@@ -72,6 +82,22 @@ export function developerRunContext(hookInput) {
     'agents-developer-run',
   ], {encoding: 'utf8'});
   const [worktreeRoot, developerRunMarker] = gitPaths.stdout?.trimEnd().split(/\r?\n/) ?? [];
-  if (gitPaths.error || gitPaths.status !== 0 || !worktreeRoot || !developerRunMarker || !fs.existsSync(developerRunMarker)) return undefined;
+  if (gitPaths.error || gitPaths.status !== 0 || !worktreeRoot || !developerRunMarker) return undefined;
+
+  let markerContents;
+  try {
+    markerContents = fs.readFileSync(developerRunMarker, 'utf8').trim();
+  } catch {
+    return undefined;
+  }
+  if (!/^[1-9]\d*$/.test(markerContents)) return undefined;
+
+  const markerPid = Number(markerContents);
+  if (!Number.isSafeInteger(markerPid)) return undefined;
+  try {
+    process.kill(markerPid, 0);
+  } catch (error) {
+    if (error.code !== 'EPERM') return undefined;
+  }
   return {worktreeRoot};
 }

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {readHookInput} from './hook-input.mjs';
 
 const hookInput = readHookInput();
@@ -13,7 +14,10 @@ if (!isShellTool || typeof hookInput.command !== 'string') process.exit(0);
 const hasDestructiveCommand = findDestructiveCommands(hookInput.command, hookInput.workingDirectory);
 if (!hasDestructiveCommand) process.exit(0);
 
-const reason = 'Before this runs, state the targets, why they can go, and how to undo it; then run the same command again.';
+const confirmationReason = 'Before this runs, state the targets, why they can go, and how to undo it; then run the same command again.';
+const reason = hookInput.sessionId
+  ? confirmationReason
+  : `${confirmationReason} (no session id: this command cannot be confirmed)`;
 if (!hookInput.sessionId || !consumeConfirmation(hookInput.sessionId, hookInput.command)) {
   if (hookInput.antigravityPayload) {
     process.stdout.write(`${JSON.stringify({decision: 'deny', reason})}\n`);
@@ -118,7 +122,6 @@ function consumeConfirmation(sessionId, command) {
   } catch {
     return false;
   }
-  const pendingCommandPath = path.join(stateDirectory, 'pending-command');
   try {
     try {
       fs.mkdirSync(stateDirectory, {mode: 0o700});
@@ -128,23 +131,19 @@ function consumeConfirmation(sessionId, command) {
     const directoryStat = fs.lstatSync(stateDirectory);
     if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) return false;
 
-    let pendingCommand;
+    const commandHash = createHash('sha256').update(command).digest('hex');
+    const confirmedCommandPath = path.join(stateDirectory, `confirmed-${commandHash}`);
+    let confirmedCommandStat;
     try {
-      const pendingCommandStat = fs.lstatSync(pendingCommandPath);
-      if (!pendingCommandStat.isFile() || pendingCommandStat.isSymbolicLink()) return false;
-      pendingCommand = fs.readFileSync(pendingCommandPath, 'utf8');
+      confirmedCommandStat = fs.lstatSync(confirmedCommandPath);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
+      fs.writeFileSync(confirmedCommandPath, command, {flag: 'wx', mode: 0o600});
+      return false;
     }
 
-    if (pendingCommand === command) {
-      fs.unlinkSync(pendingCommandPath);
-      try { fs.rmdirSync(stateDirectory); } catch {}
-      return true;
-    }
-
-    fs.writeFileSync(pendingCommandPath, command, {mode: 0o600});
-    return false;
+    if (!confirmedCommandStat.isFile() || confirmedCommandStat.isSymbolicLink()) return false;
+    return fs.readFileSync(confirmedCommandPath, 'utf8') === command;
   } catch {
     return false;
   }
