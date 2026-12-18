@@ -378,9 +378,11 @@ try {
   const worktree = path.join(runnerFixtureDirectory, 'worktree');
   const outsideGit = path.join(runnerFixtureDirectory, 'outside-git');
   const binDirectory = path.join(runnerFixtureDirectory, 'bin');
+  const homeDirectory = path.join(runnerFixtureDirectory, 'home');
   fs.mkdirSync(worktree);
   fs.mkdirSync(outsideGit);
   fs.mkdirSync(binDirectory);
+  fs.mkdirSync(homeDirectory);
   const gitInit = spawnSync('git', ['init', '--quiet', worktree], {encoding: 'utf8'});
   if (gitInit.error || gitInit.status !== 0) {
     fail(`runner fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
@@ -392,6 +394,10 @@ import {spawnSync} from 'node:child_process';
 
 const executable = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
+let task = '';
+if (executable === 'junie') task = args[args.indexOf('--task') + 1] ?? '';
+if (executable === 'claude' || executable === 'opencode') task = args[args.length - 1] ?? '';
+if (executable === 'agy') task = args[1] ?? '';
 if (executable === 'agy' && args[0] === 'usage') {
   process.stdout.write('Gemini usage: fixture\\n');
   process.exit(0);
@@ -416,7 +422,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, rules, geminiExists, gitStatus, gitStatusExit}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -425,30 +431,43 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
       fs.chmodSync(stubPath, 0o755);
     }
 
+    fs.writeFileSync(path.join(worktree, 'go.mod'), 'module fixture\n');
+    const addGoModule = spawnSync('git', ['-C', worktree, 'add', 'go.mod'], {encoding: 'utf8'});
+    const commitGoModule = spawnSync('git', ['-C', worktree, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'add go.mod'], {encoding: 'utf8'});
+    if (addGoModule.error || addGoModule.status !== 0 || commitGoModule.error || commitGoModule.status !== 0) {
+      fail(`runner fixtures could not commit go.mod: ${addGoModule.error ?? addGoModule.stderr ?? commitGoModule.error ?? commitGoModule.stderr}`);
+    }
+
     const runnerFixtures = [
-      {name: 'junie', script: 'run-junie.sh'},
-      {name: 'claude', script: 'run-claude.sh'},
-      {name: 'opencode', script: 'run-opencode.sh'},
-      {name: 'agy', script: 'run-agy.sh'},
+      {name: 'junie', script: 'run-junie.sh', model: 'junie-lite'},
+      {name: 'claude', script: 'run-claude.sh', model: 'claude-sonnet-5-5'},
+      {name: 'opencode', script: 'run-opencode.sh', model: 'fixture-model'},
+      {name: 'agy', script: 'run-agy.sh', model: 'gemini-4-carbon-medium'},
     ];
-    function runRunner(runner, runName, requestedSkills, requestedWorktree = worktree, stubExitStatus = 0) {
+    function runRunner(runner, runName, requestedSkills, requestedWorktree = worktree, stubExitStatus = 0, options = {}) {
       const capturePath = path.join(runnerFixtureDirectory, `${runName}.json`);
       const runnerPath = path.join(plugin, 'skills/developer-subagents/scripts', runner.script);
       const args = runner.name === 'opencode'
         ? [requestedWorktree, 'fixture-model', runName, 'fixture task']
         : [requestedWorktree, runName, 'fixture task'];
+      const environment = {
+        ...process.env,
+        AGENTS_LOG_DIR: 'logs',
+        HOME: homeDirectory,
+        OPENCODE: path.join(binDirectory, 'opencode'),
+        PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+        RULE_PATHS: options.rulePaths ?? '',
+        RUNNER_CAPTURE: capturePath,
+        SKILLS: requestedSkills,
+        STUB_EXIT_STATUS: String(stubExitStatus),
+      };
+      if (options.authorEnv === undefined) delete environment.AGENTS_AUTHOR_ENV;
+      else environment.AGENTS_AUTHOR_ENV = options.authorEnv;
+      if (options.authorEnv === undefined) delete environment.GIT_AUTHOR_NAME;
       const result = spawnSync(runnerPath, args, {
         cwd: runnerFixtureDirectory,
         encoding: 'utf8',
-        env: {
-          ...process.env,
-          AGENTS_LOG_DIR: 'logs',
-          OPENCODE: path.join(binDirectory, 'opencode'),
-          PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
-          RUNNER_CAPTURE: capturePath,
-          SKILLS: requestedSkills,
-          STUB_EXIT_STATUS: String(stubExitStatus),
-        },
+        env: environment,
       });
       let capture;
       if (fs.existsSync(capturePath)) capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
@@ -456,6 +475,7 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
     }
 
     const firstDeveloperRule = developerRules.split('\n')[0];
+    const expectedPluginVersion = json('plugins/agents/.claude-plugin/plugin.json').version;
     for (const runner of runnerFixtures) {
       const runName = `selected-${runner.name}`;
       const run = runRunner(runner, runName, 'code-general');
@@ -468,12 +488,44 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
           fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
         }
+        const log = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `${runName}.log`), 'utf8');
+        if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
+          fail(`runner fixture "${runner.name}" log header must include its model, plugin version and unset author`);
+        }
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }
       }
       const logPath = path.join(runnerFixtureDirectory, 'logs', `${runName}.log`);
       if (!fs.existsSync(logPath)) fail(`runner fixture "${runner.name}" did not write its log under relative AGENTS_LOG_DIR`);
+
+      const pathRun = runRunner(runner, `path-selected-${runner.name}`, '', worktree, 0, {rulePaths: 'x.go'});
+      const expectedSkills = 'code-general code-golang-conventions code-golang-errors code-golang-structure';
+      if (pathRun.result.error || pathRun.result.status !== 0 || !pathRun.capture) {
+        fail(`runner fixture "${runner.name}" did not run with path-selected rules`);
+      } else if (!pathRun.capture.rules.includes('**GO-ERR-1**') || !pathRun.capture.task.endsWith(`Skills for this step: ${expectedSkills}.`)) {
+        fail(`runner fixture "${runner.name}" must deliver Go error rules and append the selected skills to the task`);
+      }
+
+      const requiredPathRun = runRunner(runner, `required-path-${runner.name}`, '', worktree, 0, {rulePaths: 'x_test.go'});
+      if (requiredPathRun.result.error || requiredPathRun.result.status !== 0 || !requiredPathRun.capture || !requiredPathRun.capture.rules.includes('**GO-TEST-1**')) {
+        fail(`runner fixture "${runner.name}" must evaluate required files from the worktree when selecting rules`);
+      }
+
+      const authorEnvPath = path.join(runnerFixtureDirectory, 'author.env');
+      fs.writeFileSync(authorEnvPath, 'export GIT_AUTHOR_NAME=fixture-bot\n');
+      const authorRun = runRunner(runner, `author-env-${runner.name}`, '', worktree, 0, {authorEnv: authorEnvPath});
+      if (authorRun.result.error || authorRun.result.status !== 0 || !authorRun.capture || authorRun.capture.authorName !== 'fixture-bot') {
+        fail(`runner fixture "${runner.name}" must source AGENTS_AUTHOR_ENV before invoking its stub`);
+      } else {
+        const authorLog = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `author-env-${runner.name}.log`), 'utf8');
+        if (!authorLog.includes('\nauthor: fixture-bot\n')) fail(`runner fixture "${runner.name}" must log the sourced author name`);
+      }
+
+      const missingAuthorRun = runRunner(runner, `missing-author-env-${runner.name}`, '', worktree, 0, {authorEnv: '/nonexistent'});
+      if (missingAuthorRun.result.error || missingAuthorRun.result.status !== 1 || missingAuthorRun.capture) {
+        fail(`runner fixture "${runner.name}" must reject a missing AGENTS_AUTHOR_ENV before invoking its stub`);
+      }
 
       const unknownRun = runRunner(runner, `unknown-${runner.name}`, 'no-such-skill');
       if (unknownRun.result.error || unknownRun.result.status !== 1 || unknownRun.capture) {
