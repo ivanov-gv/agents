@@ -21,3 +21,4 @@ needs it. One concept per file. Each file's frontmatter names the skill whose ru
 | [skills/code-golang-docker/references/service-runtime.md](../skills/code-golang-docker/references/service-runtime.md) | Dockerfile stages, env configuration, `ENVIRONMENT` | `code-golang-docker` |
 | [skills/code-general-documentation/references/agent-instructions.md](../skills/code-general-documentation/references/agent-instructions.md) | How Claude Code and Codex load instructions; knowledge vs rules vs procedures | `code-general-documentation` |
 | [skills/developer-subagents/references/developer-subagents.md](../skills/developer-subagents/references/developer-subagents.md) | Developer subagents compared; incidents behind the lead's review rules | `developer-subagents` |
+| [skills/rule-review/references/benchmark.md](../skills/rule-review/references/benchmark.md) | Rule reviewers against one compliance reviewer on 14 known issues | `rule-review` |

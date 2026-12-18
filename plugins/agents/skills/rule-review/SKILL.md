@@ -54,6 +54,11 @@ hit), `minor`, or `warning` (a rule conflict, RR-6).
 ## For the lead
 
 `scripts/run-rule-reviews.sh <worktree> <base>` selects the skills for the changed files, starts one reviewer per skill
-and one for the project's rules in parallel, and merges their findings. Verify each finding against the code before you
-send it to a developer: a rule reviewer sees one list and can misread intent. Then run the whole-change review
-(`compliance-review`).
+and one for the project's rules in parallel, and merges their findings. Then run the whole-change review
+(`compliance-review`): in the [benchmark](references/benchmark.md) rule reviewers and the whole-change reviewer found
+different issues, and only together most of them.
+
+- Verify each finding against the code before you send it to a developer: a reviewer sees one list and can misread
+  intent, and a small model reports style noise.
+- In Claude Code, the same lists can run as Agent-tool subagents with a stronger model: give each the path of its
+  `<name>.rules.md` and `review.diff` from a run folder and ask for the JSON array as its answer.
