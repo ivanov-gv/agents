@@ -1,0 +1,53 @@
+#!/bin/sh
+
+load_commit_identity() {
+  if [ "${AGENTS_AUTHOR_ENV+x}" = x ]; then
+    author_env=$AGENTS_AUTHOR_ENV
+    if [ ! -f "$author_env" ]; then
+      echo "AGENTS_AUTHOR_ENV not found: $author_env" >&2
+      return 1
+    fi
+  elif [ -f "$HOME/.agents/author.env" ]; then
+    author_env="$HOME/.agents/author.env"
+  else
+    author_env=
+  fi
+  if [ -n "$author_env" ]; then
+    set -a
+    if ! . "$author_env"; then
+      set +a
+      echo "Cannot source AGENTS_AUTHOR_ENV: $author_env" >&2
+      return 1
+    fi
+    set +a
+  fi
+}
+
+select_rules() {
+  rules_file=$1
+  # Split SKILLS into names without allowing pathname expansion.
+  set -f
+  if ! selection_output=$(node "$script_dir/select-rules.mjs" --paths ${RULE_PATHS:-} -- ${SKILLS:-} 2>&1 > "$rules_file"); then
+    set +f
+    printf '%s\n' "$selection_output" >&2
+    return 1
+  fi
+  set +f
+  case "$selection_output" in
+    "select-rules: "*) selected_skills=${selection_output#select-rules: } ;;
+    *) echo "Could not read selected skills from select-rules output" >&2; return 1 ;;
+  esac
+  if [ -n "$selected_skills" ]; then
+    task="$task
+Skills for this step: $selected_skills."
+  fi
+}
+
+read_plugin_version() {
+  plugin_manifest="$script_dir/../../../.claude-plugin/plugin.json"
+  plugin_version=unknown
+  if [ -f "$plugin_manifest" ]; then
+    plugin_version=$(node -e 'const fs = require("node:fs"); const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.stdout.write(manifest.version ?? "unknown");' "$plugin_manifest" 2>/dev/null) || plugin_version=unknown
+    [ -n "$plugin_version" ] || plugin_version=unknown
+  fi
+}

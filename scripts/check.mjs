@@ -592,6 +592,27 @@ for (const doc of ['AGENTS.md', 'README.md']) {
 
 const shellScripts = [path.join(root, 'install.sh'), ...walk(path.join(plugin, 'skills')).filter(f => f.endsWith('.sh'))];
 shellScripts.push(...walk(path.join(plugin, 'hooks')).filter(f => f.endsWith('.sh')));
+const developerScriptDirectory = path.join(plugin, 'skills/developer-subagents/scripts');
+const runnerSetupPath = path.join(developerScriptDirectory, 'runner-setup.sh');
+const runnerScriptNames = ['run-junie.sh', 'run-claude.sh', 'run-opencode.sh', 'run-agy.sh'];
+const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version'];
+if (!fs.existsSync(runnerSetupPath)) {
+  fail('developer runners must share scripts/runner-setup.sh');
+} else {
+  const runnerSetupText = fs.readFileSync(runnerSetupPath, 'utf8');
+  for (const functionName of runnerSetupFunctions) {
+    if (!runnerSetupText.includes(`${functionName}() {`)) fail(`runner-setup.sh must define ${functionName}`);
+  }
+}
+for (const runnerScriptName of runnerScriptNames) {
+  const runnerPath = path.join(developerScriptDirectory, runnerScriptName);
+  const runnerText = fs.readFileSync(runnerPath, 'utf8');
+  if (!runnerText.includes('. "$script_dir/runner-setup.sh"')) fail(`${runnerScriptName} must source runner-setup.sh`);
+  for (const functionName of runnerSetupFunctions) {
+    const functionCallPattern = new RegExp(`^\\s*${functionName}(?:\\s|$)`, 'm');
+    if (!functionCallPattern.test(runnerText)) fail(`${runnerScriptName} must call ${functionName}`);
+  }
+}
 for (const script of shellScripts) {
   const sh = spawnSync('bash', ['-n', script], {stdio: 'inherit'});
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
