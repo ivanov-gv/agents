@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
@@ -18,6 +19,12 @@ const json = f => JSON.parse(read(f));
 const config = json('plugins/agents/guidelines.json');
 const problems = [];
 const fail = msg => problems.push(msg);
+const makeJuniePatchPayload = (projectPath, patch) => ({
+  cwd: os.homedir(),
+  project_path: projectPath,
+  tool_name: 'apply_patch',
+  tool_input: {patch},
+});
 
 function collectRuleIds(skillTexts) {
   const ruleProblems = [];
@@ -134,6 +141,29 @@ if (!fs.existsSync(path.join(root, hooksFile))) {
 const hookPaths = JSON.stringify(hooks).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\\\s]+)/g);
 for (const [, script] of hookPaths) {
   if (!fs.existsSync(path.join(plugin, script))) fail(`${hooksFile}: missing hook script ${script}`);
+}
+const preToolUseHooks = hooks.hooks?.PreToolUse ?? [];
+if (!preToolUseHooks.some(entry => entry.hooks?.some(hook => hook.command?.includes('/hooks/brief-checklist.sh')))) {
+  fail(`${hooksFile}: must keep the brief-checklist hook`);
+}
+const writeMatcher = 'Write|Edit|MultiEdit|NotebookEdit|apply_patch';
+for (const matcher of ['Bash', writeMatcher]) {
+  const guardHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
+    entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/developer-guard.mjs"'));
+  if (!guardHook) fail(`${hooksFile}: must run developer-guard.mjs for ${matcher}`);
+}
+for (const [matcher, script] of [
+  ['Bash', 'destructive-gate.mjs'],
+  [writeMatcher, 'config-protection.mjs'],
+]) {
+  const registeredHook = preToolUseHooks.find(entry => entry.matcher === matcher &&
+    entry.hooks?.some(hook => hook.command === `node "\${CLAUDE_PLUGIN_ROOT}/hooks/${script}"`));
+  if (!registeredHook) fail(`${hooksFile}: must run ${script} for ${matcher}`);
+}
+const sessionStartHooks = hooks.hooks?.SessionStart ?? [];
+if (!sessionStartHooks.some(entry => entry.matcher === 'compact' &&
+    entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-limits.mjs"'))) {
+  fail(`${hooksFile}: must run session-limits.mjs for compact SessionStart`);
 }
 
 // Compliance reviewer: a Claude plugin agent and a Codex agent file (Codex plugins cannot ship agents), both read-only wrappers of the skill.
@@ -624,6 +654,8 @@ try {
   if (gitInit.error || gitInit.status !== 0) {
     fail(`runner fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
   } else {
+    const markerPathResult = spawnSync('git', ['-C', worktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const developerRunMarkerPath = markerPathResult.status === 0 ? markerPathResult.stdout.trim() : '';
     const stub = `#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
@@ -644,6 +676,9 @@ let rules = '';
 let geminiExists = false;
 let gitStatus = '';
 let gitStatusExit;
+const markerPathResult = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+const markerPath = markerPathResult.status === 0 ? markerPathResult.stdout.trim() : '';
+const developerRunMarker = markerPath && fs.existsSync(markerPath) ? fs.readFileSync(markerPath, 'utf8').trim() : '';
 const rulesOption = executable === 'junie' ? '--ide-guidelines' : '--append-system-prompt-file';
 if (executable === 'junie' || executable === 'claude') {
   const rulesIndex = args.indexOf(rulesOption);
@@ -659,7 +694,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -725,6 +760,9 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
           fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
         }
+        if (run.capture.developerRunMarker !== String(run.capture.runnerPid)) {
+          fail(`runner fixture "${runner.name}" must expose its PID in the developer-run marker while the CLI runs`);
+        }
         const log = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `${runName}.log`), 'utf8');
         if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
           fail(`runner fixture "${runner.name}" log header must include its model, plugin version and unset author`);
@@ -732,6 +770,9 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }
+      }
+      if (developerRunMarkerPath && fs.existsSync(developerRunMarkerPath)) {
+        fail(`runner fixture "${runner.name}" must remove the developer-run marker after the CLI exits`);
       }
       const logPath = path.join(runnerFixtureDirectory, 'logs', `${runName}.log`);
       if (!fs.existsSync(logPath)) fail(`runner fixture "${runner.name}" did not write its log under relative AGENTS_LOG_DIR`);
@@ -1177,7 +1218,7 @@ shellScripts.push(...walk(path.join(plugin, 'hooks')).filter(f => f.endsWith('.s
 const developerScriptDirectory = path.join(plugin, 'skills/developer-subagents/scripts');
 const runnerSetupPath = path.join(developerScriptDirectory, 'runner-setup.sh');
 const runnerScriptNames = ['run-junie.sh', 'run-claude.sh', 'run-opencode.sh', 'run-agy.sh'];
-const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version'];
+const runnerSetupFunctions = ['load_commit_identity', 'select_rules', 'read_plugin_version', 'mark_developer_run'];
 if (!fs.existsSync(runnerSetupPath)) {
   fail('developer runners must share scripts/runner-setup.sh');
 } else {
@@ -1185,6 +1226,7 @@ if (!fs.existsSync(runnerSetupPath)) {
   for (const functionName of runnerSetupFunctions) {
     if (!runnerSetupText.includes(`${functionName}() {`)) fail(`runner-setup.sh must define ${functionName}`);
   }
+  if (!runnerSetupText.includes('export AGENTS_DEVELOPER_WORKTREE')) fail('runner-setup.sh must export AGENTS_DEVELOPER_WORKTREE');
 }
 for (const runnerScriptName of runnerScriptNames) {
   const runnerPath = path.join(developerScriptDirectory, runnerScriptName);
@@ -1389,6 +1431,7 @@ try {
 const watchDevScript = path.join(developerScriptDirectory, 'watch-dev.sh');
 const hardStopScript = path.join(developerScriptDirectory, 'hard-stop.sh');
 const developerScriptFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-developer-scripts-fixtures-'));
+const projectPathGuardWorktree = fs.mkdtempSync(path.join(root, '.agents-hook-guard-'));
 let fakeDeveloper;
 let fakeChildPid;
 let unrelatedSleep;
@@ -1407,6 +1450,7 @@ try {
     'grep -rn "git push" docs',
     'git commit -m "note about pip install"',
     'git -C x push',
+    'git -c a=b push',
     'echo ready && git -C x push',
     `${'x'.repeat(300)} && git push origin main`,
   ];
@@ -1441,6 +1485,7 @@ try {
     ]);
     expectedEvents.push(
       'FORBIDDEN command-start: git -C x push',
+      'FORBIDDEN command-start: git -c a=b push',
       'FORBIDDEN command-start: echo ready && git -C x push',
       `FORBIDDEN command-start: ${'x'.repeat(300)}`,
       'COMMIT command-start: git commit -m "note about pip install"',
@@ -1457,6 +1502,195 @@ try {
   const expectedWatchUsage = `Usage: ${watchDevScript} <log name>... | ${watchDevScript} --once <log name>...\n`;
   if (watchUsageRun.error || watchUsageRun.status !== 2 || watchUsageRun.stderr !== expectedWatchUsage) {
     fail(`watch-dev usage must show both forms: ${watchUsageRun.error ?? watchUsageRun.stderr.trim()}`);
+  }
+
+  const guardWorktree = path.join(developerScriptFixtureDirectory, 'guard-worktree');
+  fs.mkdirSync(guardWorktree);
+  const guardGitInit = spawnSync('git', ['init', '--quiet', guardWorktree], {encoding: 'utf8'});
+  if (guardGitInit.error || guardGitInit.status !== 0) {
+    fail(`developer-guard fixture could not initialize a scratch git worktree: ${guardGitInit.error ?? guardGitInit.stderr}`);
+  } else {
+    const runnerSetupSmoke = spawnSync('sh', [
+      '-c',
+      'set -e; script_dir=$1; . "$script_dir/runner-setup.sh"; cd "$2"; mark_developer_run; printf "%s\\n" "$AGENTS_DEVELOPER_WORKTREE"',
+      'runner-setup-fixture',
+      developerScriptDirectory,
+      guardWorktree,
+    ], {encoding: 'utf8'});
+    if (runnerSetupSmoke.error || runnerSetupSmoke.status !== 0 || runnerSetupSmoke.stdout !== `${guardWorktree}\n`) {
+      fail(`runner-setup must export the Git top-level worktree: ${runnerSetupSmoke.error ?? `exit ${runnerSetupSmoke.status}: ${runnerSetupSmoke.stdout.trim()} ${runnerSetupSmoke.stderr.trim()}`}`);
+    }
+
+    const guardMarkerResult = spawnSync('git', ['-C', guardWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const guardMarkerPath = guardMarkerResult.status === 0 ? guardMarkerResult.stdout.trim() : '';
+    const developerGuardScript = path.join(plugin, 'hooks/developer-guard.mjs');
+    if (!guardMarkerPath) {
+      fail(`developer-guard fixture could not locate its marker: ${guardMarkerResult.stderr}`);
+    } else {
+      const harnesses = ['claude', 'junie', 'antigravity'];
+      const forbiddenCommands = [
+        'git push origin x',
+        'git -c a=b push',
+        'git -C d commit -n -m x',
+        'git commit -an -m x',
+        'env git push',
+        'command git push',
+        'pkill node',
+        'junie --task x',
+        'git commit --no-verify -m x',
+      ];
+      const allowedCommands = [
+        'git status',
+        'git commit -m "no-verify docs"',
+        'git log -n 3',
+        'grep -rn "git push" docs',
+      ];
+      const outsideWritePath = path.join(os.homedir(), 'x');
+      const relativeOutsideWritePath = path.relative(guardWorktree, outsideWritePath);
+      const homeSymlinkPath = path.join(guardWorktree, 'home-link');
+      fs.symlinkSync(os.homedir(), homeSymlinkPath, 'dir');
+      const symlinkOutsideWritePath = path.join(homeSymlinkPath, 'x');
+      const insideWritePath = path.join(guardWorktree, 'notes.txt');
+      const temporaryWritePath = path.join(os.tmpdir(), 'notes.txt');
+      const commandPayload = (harness, command, includeCwd = true) => {
+        const toolPayload = harness === 'antigravity'
+          ? {toolCall: {name: 'run_command', args: {CommandLine: command}}}
+          : {tool_name: 'Bash', tool_input: {command}};
+        return includeCwd ? {cwd: guardWorktree, ...toolPayload} : toolPayload;
+      };
+      const writePayload = (harness, targetPath, toolName = 'Write') => harness === 'antigravity'
+        ? {cwd: guardWorktree, toolCall: {
+          name: {Write: 'write_to_file', Edit: 'replace_file_content', MultiEdit: 'multi_replace_file_content'}[toolName],
+          args: {TargetFile: targetPath},
+        }}
+        : {cwd: guardWorktree, tool_name: toolName, tool_input: {[toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path']: targetPath}};
+      const runGuard = (payload, input = JSON.stringify(payload), cwd = guardWorktree, environmentOverrides = {}) => spawnSync(process.execPath, [developerGuardScript], {
+        cwd,
+        env: {...process.env, AGENTS_DEVELOPER_WORKTREE: '', ...environmentOverrides},
+        input,
+        encoding: 'utf8',
+      });
+      const assertBlocked = (result, harness, label) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        const blocked = harness === 'antigravity'
+          ? result.status === 0 && response?.decision === 'deny' && typeof response.reason === 'string' && result.stderr === ''
+          : result.status === 2 && result.stdout === '' && result.stderr.trim() !== '';
+        if (result.error || !blocked) {
+          fail(`developer-guard fixture "${harness}" must block ${JSON.stringify(label)} in its native way: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertAllowed = (result, harness, label) => {
+        if (result.error || result.status !== 0 || result.stdout !== '' || result.stderr !== '') {
+          fail(`developer-guard fixture "${harness}" must allow ${JSON.stringify(label)} silently: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+
+      fs.writeFileSync(guardMarkerPath, `${process.pid}\n`);
+      const projectPathGitInit = spawnSync('git', ['init', '--quiet', projectPathGuardWorktree], {encoding: 'utf8'});
+      if (projectPathGitInit.error || projectPathGitInit.status !== 0) {
+        fail(`project_path guard fixture could not initialize a scratch git worktree: ${projectPathGitInit.error ?? projectPathGitInit.stderr}`);
+      } else {
+        const projectPathMarkerResult = spawnSync('git', ['-C', projectPathGuardWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+        const projectPathMarker = projectPathMarkerResult.status === 0 ? projectPathMarkerResult.stdout.trim() : '';
+        if (!projectPathMarker) {
+          fail(`project_path guard fixture could not locate its marker: ${projectPathMarkerResult.stderr}`);
+        } else {
+          fs.writeFileSync(projectPathMarker, `${process.pid}\n`);
+          const junieCommandPayload = {
+            cwd: developerScriptFixtureDirectory,
+            project_path: projectPathGuardWorktree,
+            workspacePaths: [developerScriptFixtureDirectory],
+            tool_name: 'Bash',
+            tool_input: {command: 'pkill --version'},
+          };
+          assertBlocked(runGuard(junieCommandPayload), 'junie', 'Bash pkill --version');
+
+          const junieCwdPayload = {
+            cwd: developerScriptFixtureDirectory,
+            workspacePaths: [guardWorktree],
+            tool_name: 'Bash',
+            tool_input: {command: 'pkill --version'},
+          };
+          assertAllowed(runGuard(junieCwdPayload), 'Junie cwd before workspacePaths');
+
+          const worktreeVariablePayload = {
+            cwd: os.tmpdir(),
+            tool_name: 'Bash',
+            tool_input: {command: `git -C ${guardWorktree} push`},
+          };
+          assertBlocked(runGuard(worktreeVariablePayload, JSON.stringify(worktreeVariablePayload), os.tmpdir(), {
+            AGENTS_DEVELOPER_WORKTREE: guardWorktree,
+          }), 'claude', 'worktree marker with payload cwd in /tmp');
+
+          for (const [operation, targetPath] of [
+            ['Add File', '../outside.txt'],
+            ['Update File', '../outside.txt'],
+            ['Delete File', '../outside.txt'],
+            ['Move to', '../outside.txt'],
+          ]) {
+            const patch = `*** Begin Patch\n*** ${operation}: ${targetPath}\n*** End Patch`;
+            const patchPayload = makeJuniePatchPayload(projectPathGuardWorktree, patch);
+            assertBlocked(runGuard(patchPayload), 'junie', `apply_patch ${operation} ${targetPath}`);
+          }
+
+          const allowedPatch = makeJuniePatchPayload(projectPathGuardWorktree,
+            '*** Begin Patch\n*** Update File: src/a.js\n@@\n-x\n+y\n*** End Patch');
+          assertAllowed(runGuard(allowedPatch), 'Junie apply_patch updating src/a.js');
+        }
+      }
+      for (const harness of harnesses) {
+        for (const command of forbiddenCommands) {
+          assertBlocked(runGuard(commandPayload(harness, command)), harness, command);
+        }
+        for (const command of allowedCommands) {
+          assertAllowed(runGuard(commandPayload(harness, command)), harness, command);
+        }
+        const writeToolNames = harness === 'antigravity' ? ['Write', 'Edit', 'MultiEdit'] : ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+        for (const toolName of writeToolNames) {
+          assertBlocked(runGuard(writePayload(harness, outsideWritePath, toolName)), harness, `${toolName} ${outsideWritePath}`);
+          assertBlocked(runGuard(writePayload(harness, relativeOutsideWritePath, toolName)), harness, `${toolName} ${relativeOutsideWritePath}`);
+          assertBlocked(runGuard(writePayload(harness, symlinkOutsideWritePath, toolName)), harness, `${toolName} ${symlinkOutsideWritePath}`);
+          assertAllowed(runGuard(writePayload(harness, insideWritePath, toolName)), harness, `${toolName} ${insideWritePath}`);
+        }
+        assertAllowed(runGuard(writePayload(harness, temporaryWritePath)), harness, `Write ${temporaryWritePath}`);
+      }
+
+      const antigravityWorkspacePayload = {
+        workspacePaths: [guardWorktree],
+        toolCall: {name: 'run_command', args: {CommandLine: 'git push origin x'}},
+      };
+      assertBlocked(runGuard(antigravityWorkspacePayload, JSON.stringify(antigravityWorkspacePayload), developerScriptFixtureDirectory),
+        'antigravity', 'first workspacePaths marker');
+      const antigravityCwdFallbackPayload = {toolCall: {name: 'run_command', args: {CommandLine: 'git push origin x'}}};
+      assertBlocked(runGuard(antigravityCwdFallbackPayload, JSON.stringify(antigravityCwdFallbackPayload)),
+        'antigravity', 'process.cwd marker fallback');
+      assertBlocked(runGuard({}, 'not JSON'), 'claude', 'unreadable input');
+
+      const exitedMarkerProcess = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], {encoding: 'utf8'});
+      const exitedMarkerPid = Number(exitedMarkerProcess.stdout);
+      if (exitedMarkerProcess.error || exitedMarkerProcess.status !== 0 || !Number.isSafeInteger(exitedMarkerPid)) {
+        fail(`developer-guard fixture could not obtain a dead PID: ${exitedMarkerProcess.error ?? exitedMarkerProcess.stderr}`);
+      } else {
+        for (const [markerContent, label] of [[`${exitedMarkerPid}\n`, 'dead PID'], ['', 'empty marker']]) {
+          fs.writeFileSync(guardMarkerPath, markerContent);
+          assertAllowed(runGuard(commandPayload('claude', 'git push origin x')), 'claude', `developer-guard ${label}`);
+        }
+      }
+
+      fs.rmSync(guardMarkerPath);
+      for (const harness of harnesses) {
+        for (const command of forbiddenCommands) {
+          assertAllowed(runGuard(commandPayload(harness, command)), harness, `unmarked ${command}`);
+        }
+        const writeToolNames = harness === 'antigravity' ? ['Write', 'Edit', 'MultiEdit'] : ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'];
+        for (const toolName of writeToolNames) {
+          assertAllowed(runGuard(writePayload(harness, outsideWritePath, toolName)), harness, `unmarked ${toolName} ${outsideWritePath}`);
+          assertAllowed(runGuard(writePayload(harness, relativeOutsideWritePath, toolName)), harness, `unmarked ${toolName} ${relativeOutsideWritePath}`);
+        }
+      }
+      assertAllowed(runGuard({}, 'not JSON'), 'claude', 'unmarked unreadable input');
+    }
   }
 
   const targetWorktree = path.join(developerScriptFixtureDirectory, 'target-worktree');
@@ -1571,6 +1805,232 @@ try {
     try { process.kill(Number(processPid), 'SIGKILL'); } catch {}
   }
   fs.rmSync(developerScriptFixtureDirectory, {recursive: true, force: true});
+  fs.rmSync(projectPathGuardWorktree, {recursive: true, force: true});
+}
+
+const hookFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-protection-hook-fixtures-'));
+try {
+  const hookWorktree = path.join(hookFixtureDirectory, 'worktree');
+  const gateTemporaryDirectory = path.join(hookFixtureDirectory, 'tmp');
+  const hookScripts = path.join(plugin, 'hooks');
+  fs.mkdirSync(hookWorktree);
+  fs.mkdirSync(gateTemporaryDirectory);
+  const hookGitInit = spawnSync('git', ['init', '--quiet', hookWorktree], {encoding: 'utf8'});
+  if (hookGitInit.error || hookGitInit.status !== 0) {
+    fail(`hook fixtures could not initialize a scratch git worktree: ${hookGitInit.error ?? hookGitInit.stderr}`);
+  } else {
+    const markerResult = spawnSync('git', ['-C', hookWorktree, 'rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
+    const developerRunMarker = markerResult.status === 0 ? markerResult.stdout.trim() : '';
+    if (!developerRunMarker) {
+      fail(`hook fixtures could not locate the developer-run marker: ${markerResult.stderr}`);
+    } else {
+      fs.writeFileSync(developerRunMarker, `${process.pid}\n`);
+      fs.writeFileSync(path.join(hookWorktree, '.eslintrc.json'), '{}\n');
+      fs.writeFileSync(path.join(hookWorktree, '.golangci.yml'), 'linters: {}\n');
+      const markdownlintConfigFiles = [
+        '.markdownlint.json',
+        '.markdownlint.jsonc',
+        '.markdownlint.yaml',
+        '.markdownlint.yml',
+        '.markdownlintrc',
+        '.markdownlint-cli2.jsonc',
+        '.markdownlint-cli2.yaml',
+        '.markdownlint-cli2.cjs',
+        '.markdownlint-cli2.mjs',
+        '.markdownlintignore',
+      ];
+      for (const configFile of markdownlintConfigFiles) fs.writeFileSync(path.join(hookWorktree, configFile), '{}\n');
+      for (const configFile of ['.markdownlint-custom', '.markdownlint.cjs', '.markdownlint.mjs']) {
+        fs.writeFileSync(path.join(hookWorktree, configFile), '{}\n');
+      }
+      fs.mkdirSync(path.join(hookWorktree, 'src'));
+      fs.writeFileSync(path.join(hookWorktree, 'src/a.js'), 'export {}\n');
+
+      const runHook = (script, payload) => spawnSync(process.execPath, [path.join(hookScripts, script)], {
+        cwd: hookWorktree,
+        env: {...process.env, AGENTS_DEVELOPER_WORKTREE: '', TMPDIR: gateTemporaryDirectory},
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+      });
+      const makeWritePayload = (harness, targetPath, toolName = 'Edit') => {
+        if (harness === 'antigravity') {
+          const toolNames = {Write: 'write_to_file', Edit: 'replace_file_content', MultiEdit: 'multi_replace_file_content'};
+          return {
+            cwd: hookWorktree,
+            conversationId: `config-${harness}`,
+            toolCall: {name: toolNames[toolName], args: {TargetFile: targetPath}},
+          };
+        }
+        return {
+          cwd: hookWorktree,
+          session_id: `config-${harness}`,
+          tool_name: toolName,
+          tool_input: {file_path: targetPath},
+        };
+      };
+      const makeCommandPayload = (harness, command, sessionId) => harness === 'antigravity'
+        ? {cwd: os.homedir(), conversationId: sessionId, toolCall: {name: 'run_command', args: {CommandLine: command}}}
+        : {cwd: os.homedir(), session_id: sessionId, tool_name: 'Bash', tool_input: {command}};
+      const assertHookAllowed = (result, label) => {
+        if (result.error || result.status !== 0 || result.stdout !== '' || result.stderr !== '') {
+          fail(`${label} must allow silently: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertHookDenied = (result, harness, label, expectedReason) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        const denied = harness === 'antigravity'
+          ? result.status === 0 && response?.decision === 'deny' && typeof response.reason === 'string' &&
+            (!expectedReason || response.reason === expectedReason) && result.stderr === ''
+          : result.status === 2 && result.stdout === '' && result.stderr.trim() !== '' &&
+            (!expectedReason || result.stderr.trim() === expectedReason);
+        if (result.error || !denied) {
+          fail(`${label} must block natively: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+      const assertHookAsked = (result, label) => {
+        let response;
+        try { response = JSON.parse(result.stdout); } catch {}
+        if (result.error || result.status !== 0 || result.stderr !== '' || response?.hookSpecificOutput?.permissionDecision !== 'ask') {
+          fail(`${label} must ask for owner approval: ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+        }
+      };
+
+      const harnesses = ['claude', 'junie', 'antigravity'];
+      for (const harness of harnesses) {
+        for (const targetPath of ['.eslintrc.json', '.golangci.yml']) {
+          assertHookDenied(runHook('config-protection.mjs', makeWritePayload(harness, targetPath)), harness, `config-protection ${harness} ${targetPath}`);
+        }
+        if (harness === 'claude') {
+          for (const targetPath of markdownlintConfigFiles) {
+            assertHookDenied(runHook('config-protection.mjs', makeWritePayload(harness, targetPath)), harness, `config-protection ${harness} ${targetPath}`);
+          }
+          for (const targetPath of ['.markdownlint-custom', '.markdownlint.cjs', '.markdownlint.mjs']) {
+            assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, targetPath)), `config-protection ${harness} unlisted ${targetPath}`);
+          }
+        }
+        assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, 'src/a.js')), `config-protection ${harness} src/a.js`);
+        assertHookAllowed(runHook('config-protection.mjs', makeWritePayload(harness, '.prettierrc')), `config-protection ${harness} new .prettierrc`);
+      }
+      const antigravityEditFileConfigPayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-edit-file',
+        toolCall: {name: 'edit_file', args: {Path: '.eslintrc.json', TargetFile: 'src/a.js'}},
+      };
+      assertHookDenied(runHook('config-protection.mjs', antigravityEditFileConfigPayload), 'antigravity', 'config-protection Antigravity edit_file args.Path');
+      const antigravityAbsolutePathConfigPayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-absolute-path',
+        toolCall: {name: 'edit_file', args: {AbsolutePath: path.join(hookWorktree, '.eslintrc.json')}},
+      };
+      assertHookDenied(runHook('config-protection.mjs', antigravityAbsolutePathConfigPayload), 'antigravity', 'config-protection Antigravity edit_file args.AbsolutePath');
+      const antigravityWriteFileOutsidePayload = {
+        cwd: hookWorktree,
+        conversationId: 'guard-antigravity-write-file',
+        toolCall: {name: 'write_file', args: {Path: `/var/tmp/agents-outside-${process.pid}.txt`}},
+      };
+      assertHookDenied(runHook('developer-guard.mjs', antigravityWriteFileOutsidePayload), 'antigravity', 'developer-guard Antigravity write_file outside worktree');
+      const antigravityEditFileSourcePayload = {
+        cwd: hookWorktree,
+        conversationId: 'config-antigravity-edit-source',
+        toolCall: {name: 'edit_file', args: {Path: 'src/a.js'}},
+      };
+      assertHookAllowed(runHook('config-protection.mjs', antigravityEditFileSourcePayload), 'config-protection Antigravity edit_file src/a.js');
+      assertHookAllowed(runHook('developer-guard.mjs', antigravityEditFileSourcePayload), 'developer-guard Antigravity edit_file src/a.js');
+      const multiEditPayload = makeWritePayload('claude', 'src/a.js', 'MultiEdit');
+      multiEditPayload.tool_input.edits = [{file_path: '.eslintrc.json'}];
+      assertHookDenied(runHook('config-protection.mjs', multiEditPayload), 'claude', 'config-protection MultiEdit entry target');
+
+      const protectedJuniePatch = makeJuniePatchPayload(hookWorktree,
+        '*** Begin Patch\n*** Update File: .eslintrc.json\n@@\n-{}\n+{"rules":{}}\n*** End Patch');
+      assertHookDenied(runHook('config-protection.mjs', protectedJuniePatch), 'junie', 'config-protection apply_patch .eslintrc.json');
+      const allowedJuniePatch = makeJuniePatchPayload(hookWorktree,
+        '*** Begin Patch\n*** Update File: src/a.js\n@@\n-export {}\n+export const changed = true\n*** End Patch');
+      assertHookAllowed(runHook('config-protection.mjs', allowedJuniePatch), 'config-protection apply_patch src/a.js');
+
+      const deadMarkerProcess = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], {encoding: 'utf8'});
+      const deadMarkerPid = Number(deadMarkerProcess.stdout);
+      if (deadMarkerProcess.error || deadMarkerProcess.status !== 0 || !Number.isSafeInteger(deadMarkerPid)) {
+        fail(`config-protection fixture could not obtain a dead PID: ${deadMarkerProcess.error ?? deadMarkerProcess.stderr}`);
+      } else {
+        fs.writeFileSync(developerRunMarker, `${deadMarkerPid}\n`);
+        assertHookAsked(runHook('config-protection.mjs', makeWritePayload('claude', '.eslintrc.json')), 'config-protection stale developer marker');
+      }
+      fs.writeFileSync(developerRunMarker, '');
+      assertHookAsked(runHook('config-protection.mjs', makeWritePayload('claude', '.eslintrc.json')), 'config-protection empty developer marker');
+      fs.rmSync(developerRunMarker);
+      for (const targetPath of ['.eslintrc.json', '.golangci.yml']) {
+        assertHookAsked(runHook('config-protection.mjs', makeWritePayload('claude', targetPath)), `config-protection Claude ${targetPath}`);
+      }
+      assertHookAllowed(runHook('config-protection.mjs', makeWritePayload('claude', 'src/a.js')), 'config-protection ordinary Claude edit');
+
+      const linkedPluginPath = path.join(gateTemporaryDirectory, 'linked-plugin');
+      fs.symlinkSync(plugin, linkedPluginPath, 'dir');
+      const destructiveCommandFixtures = [
+        ['rm -rf src', true],
+        ['rm -r src', true],
+        ['git reset --hard', true],
+        ['git clean -fd', true],
+        ['git checkout -- .', true],
+        ['git restore .', true],
+        ['git branch -D old', true],
+        ['rm -rf .build/x', false],
+        ['rm -rf /tmp/x', false],
+        [`rm -rf ${linkedPluginPath}/hooks`, true],
+        ['git status', false],
+      ];
+      const destructiveReason = 'Before this runs, state the targets, why they can go, and how to undo it; then run the same command again.';
+      for (const harness of harnesses) {
+        for (const [command, shouldBlock] of destructiveCommandFixtures) {
+          const sessionId = `gate-${process.pid}-${harness}-${command}`;
+          const payload = makeCommandPayload(harness, command, sessionId);
+          const stateDirectoryName = `agents-destructive-gate-${encodeURIComponent(sessionId)}`;
+          const commandHash = createHash('sha256').update(command).digest('hex');
+          const confirmedCommandPath = path.join(gateTemporaryDirectory, stateDirectoryName, `confirmed-${commandHash}`);
+          const firstRun = runHook('destructive-gate.mjs', payload);
+          if (shouldBlock) {
+            assertHookDenied(firstRun, harness, `destructive-gate ${harness} ${command}`, destructiveReason);
+            if (!fs.existsSync(confirmedCommandPath) || fs.readFileSync(confirmedCommandPath, 'utf8') !== command) {
+              fail(`destructive-gate ${harness} ${command} must store command confirmation under its session ID`);
+            }
+            assertHookAllowed(runHook('destructive-gate.mjs', payload), `destructive-gate repeat ${harness} ${command}`);
+            assertHookAllowed(runHook('destructive-gate.mjs', payload), `destructive-gate third run ${harness} ${command}`);
+            if (!fs.existsSync(confirmedCommandPath)) fail(`destructive-gate ${harness} ${command} must retain confirmation for the session`);
+          } else {
+            assertHookAllowed(firstRun, `destructive-gate ordinary ${harness} ${command}`);
+          }
+        }
+
+        const sequenceSessionId = `gate-sequence-${process.pid}-${harness}`;
+        const firstCommand = 'rm -rf src/a';
+        const secondCommand = 'rm -rf src/b';
+        for (const command of [firstCommand, secondCommand]) {
+          assertHookDenied(runHook('destructive-gate.mjs', makeCommandPayload(harness, command, sequenceSessionId)), harness,
+            `destructive-gate sequence first run ${harness} ${command}`, destructiveReason);
+        }
+        assertHookAllowed(runHook('destructive-gate.mjs', makeCommandPayload(harness, firstCommand, sequenceSessionId)),
+          `destructive-gate sequence A, B, A ${harness}`);
+
+        const noSessionRun = runHook('destructive-gate.mjs', makeCommandPayload(harness, 'rm -rf src/no-session', ''));
+        assertHookDenied(noSessionRun, harness, `destructive-gate no session ${harness}`,
+          `${destructiveReason} (no session id: this command cannot be confirmed)`);
+      }
+
+      fs.writeFileSync(developerRunMarker, `${process.pid}\n`);
+      const compactPayload = {cwd: hookWorktree, hook_event_name: 'SessionStart', session_id: `limits-${process.pid}`, source: 'compact'};
+      assertHookAllowed(runHook('session-limits.mjs', compactPayload), 'session-limits compact in developer run');
+      fs.rmSync(developerRunMarker);
+      assertHookAllowed(runHook('session-limits.mjs', {...compactPayload, source: 'startup'}), 'session-limits startup');
+      const compactRun = runHook('session-limits.mjs', compactPayload);
+      if (compactRun.error || compactRun.status !== 0 || compactRun.stderr !== '' ||
+          !compactRun.stdout.startsWith('Context was compacted: these limits still apply.\n## Size the step') ||
+          !compactRun.stdout.includes('## Write the task') || compactRun.stdout.includes('## Review by evidence')) {
+        fail(`session-limits compact fixture must print only the requested sections: ${compactRun.error ?? `exit ${compactRun.status}: ${compactRun.stdout.trim()} ${compactRun.stderr.trim()}`}`);
+      }
+    }
+  }
+} finally {
+  fs.rmSync(hookFixtureDirectory, {recursive: true, force: true});
 }
 
 const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');

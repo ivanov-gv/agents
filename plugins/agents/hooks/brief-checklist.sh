@@ -15,8 +15,7 @@ if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
   exit 0
 fi
 
-skill="$(dirname "$0")/../skills/developer-subagents/SKILL.md"
-sections=$(sed -n '/^## Size the step$/,/^## Review by evidence$/{ /^## Review by evidence$/d; p; }' "$skill")
+sections=$(bash "$(dirname "$0")/step-limits.sh")
 context="Developer run starting: check the brief against these rules; if it breaks one, stop the run and fix the brief.
 $sections"
 jq -n --arg context "$context" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $context}}'

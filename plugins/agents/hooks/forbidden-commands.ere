@@ -1,0 +1,8 @@
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?(codex|claude|opencode|junie|agy)[[:space:]]+(exec|run|-p|--print|--task)([[:space:]]|$)
+(^|&&|\|\||;|\||\$\()[[:space:]]*((env|command)[[:space:]]+)*([^[:space:]]*/)?git([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|--git-dir=[^[:space:]]+))*[[:space:]]+push([[:space:]]|$)
+(^|&&|\|\||;|\||\$\()[[:space:]]*((env|command)[[:space:]]+)*([^[:space:]]*/)?git([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|--git-dir=[^[:space:]]+))*[[:space:]]+commit([[:space:]]+("[^"]*"|'[^']*'|[^[:space:];&|]+))*[[:space:]]+(-n|-[[:alnum:]]*n[[:alnum:]]*|--no-verify)([[:space:]]|$|[;&|])
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?git[^;&|$]*core\.hooksPath
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?(pkill|killall)([[:space:]]|$)
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?npm[[:space:]]+(install|i)[[:space:]]+-g([[:space:]]|$)
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?pip[[:space:]]+install([[:space:]]|$)
+(^|&&|\|\||;|\||\$\()[[:space:]]*([^[:space:]]*/)?sudo[[:space:]]

@@ -3,6 +3,34 @@
 # Contract: callers set script_dir and task; these functions set selected_skills and plugin_version.
 # The author file should set only GIT_* variables; all variables it sets are exported to the developer.
 
+mark_developer_run() {
+  if ! AGENTS_DEVELOPER_WORKTREE=$(git rev-parse --show-toplevel 2>/dev/null); then
+    echo "Cannot locate developer worktree in $PWD" >&2
+    return 1
+  fi
+  export AGENTS_DEVELOPER_WORKTREE
+  if ! developer_run_marker=$(git -C "$AGENTS_DEVELOPER_WORKTREE" rev-parse --path-format=absolute --git-path agents-developer-run 2>/dev/null); then
+    echo "Cannot locate developer-run marker in $AGENTS_DEVELOPER_WORKTREE" >&2
+    return 1
+  fi
+  trap 'unmark_developer_run' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if ! printf '%s\n' "$$" > "$developer_run_marker"; then
+    echo "Cannot write developer-run marker: $developer_run_marker" >&2
+    return 1
+  fi
+}
+
+unmark_developer_run() {
+  [ -r "${developer_run_marker:-}" ] || return 0
+  marker_pid=$(cat "$developer_run_marker") || marker_pid=
+  if [ "$marker_pid" = "$$" ]; then
+    rm -f "$developer_run_marker"
+  fi
+}
+
 load_commit_identity() {
   if [ "${AGENTS_AUTHOR_ENV+x}" = x ]; then
     author_env=$AGENTS_AUTHOR_ENV

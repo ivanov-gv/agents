@@ -22,12 +22,13 @@ log="$log_dir/$name.log"
 rules_file="$log_dir/$name.rules.md"
 load_commit_identity || exit 1
 cd "$worktree" || exit 1
-select_rules "$rules_file" || exit 1
 
 if ! worktree_root=$(git rev-parse --show-toplevel 2>/dev/null); then
   echo "run-agy.sh needs a git worktree: $worktree" >&2
   exit 1
 fi
+mark_developer_run || exit 1
+select_rules "$rules_file" || exit 1
 gemini_file="$worktree_root/GEMINI.md"
 if [ -e "$gemini_file" ] || [ -L "$gemini_file" ] || git -C "$worktree_root" ls-files --error-unmatch -- GEMINI.md >/dev/null 2>&1; then
   echo "Refusing to overwrite GEMINI.md: already exists or is tracked by git in $worktree_root" >&2
@@ -46,6 +47,7 @@ fi
 # Antigravity passes --print only to the main agent, while GEMINI.md loads for both the main agent and subagents.
 cleanup() {
   rm -f "$gemini_file"
+  unmark_developer_run
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT

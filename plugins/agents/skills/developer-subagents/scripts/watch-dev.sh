@@ -22,22 +22,18 @@ if [ "$#" -eq 0 ]; then
   usage
   exit 2
 fi
+plugin_root=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1
+forbidden_file="$plugin_root/hooks/forbidden-commands.ere"
+if [ ! -r "$forbidden_file" ]; then
+  printf 'watch-dev: cannot read forbidden commands: %s\n' "$forbidden_file" >&2
+  exit 1
+fi
 log_dir=${AGENTS_LOG_DIR:-$HOME/.agents/logs}
 stall_seconds=$(( ${STALL_MINUTES:-20} * 60 ))
 digest_seconds=$(( ${DIGEST_MINUTES:-25} * 60 ))
 repeat_limit=${REPEAT_LIMIT:-4}
 # Status probes repeat on purpose; only real work repeated counts as a loop.
 benign='^(free -h|git status|git diff|git log|ls|pwd|date)'
-command_start='(^|&&|\|\||;|\||\$\()[[:space:]]*'
-command_path='([^[:space:]]*/)?'
-forbidden="${command_start}${command_path}(codex|claude|opencode|junie|agy)[[:space:]]+(exec|run|-p|--print|--task)([[:space:]]|$)"
-forbidden="$forbidden|${command_start}${command_path}git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?push([[:space:]]|$)"
-forbidden="$forbidden|${command_start}${command_path}git[[:space:]]+commit[^;&|$]*--no-verify"
-forbidden="$forbidden|${command_start}${command_path}git[^;&|$]*core\.hooksPath"
-forbidden="$forbidden|${command_start}${command_path}(pkill|killall)([[:space:]]|$)"
-forbidden="$forbidden|${command_start}${command_path}npm[[:space:]]+(install|i)[[:space:]]+-g([[:space:]]|$)"
-forbidden="$forbidden|${command_start}${command_path}pip[[:space:]]+install([[:space:]]|$)"
-forbidden="$forbidden|${command_start}${command_path}sudo[[:space:]]"
 state_dir=$(mktemp -d)
 trap 'rm -rf "$state_dir"' EXIT
 trap 'exit 1' TERM INT HUP
@@ -111,7 +107,7 @@ while :; do
     commands_of "$log" > "$state_dir/$name.all"
     total=$(wc -l < "$state_dir/$name.all")
     if [ "$total" -gt "$seen" ]; then
-      tail -n +"$((seen + 1))" "$state_dir/$name.all" | grep -E "$forbidden" | while read -r line; do
+      tail -n +"$((seen + 1))" "$state_dir/$name.all" | grep -E -f "$forbidden_file" | while read -r line; do
         printf 'FORBIDDEN %s: %.300s\n' "$name" "$line"
       done
       echo "$total" > "$state_dir/$name.seen"
