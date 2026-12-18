@@ -49,8 +49,14 @@ function globToRegExp(glob) {
 const commandArguments = process.argv.slice(2);
 const separatorIndex = commandArguments.indexOf('--');
 const pathArguments = commandArguments[0] === '--paths';
+const misplacedPathsFlag = commandArguments.slice(1).includes('--paths');
+const skillsBeforeSeparatorWithoutPaths = !pathArguments && separatorIndex > 0;
+if (misplacedPathsFlag || skillsBeforeSeparatorWithoutPaths) {
+  process.stderr.write('usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n');
+  process.exit(2);
+}
 const requestedPaths = pathArguments
-  ? commandArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex)
+  ? commandArguments.slice(1, separatorIndex < 0 ? undefined : separatorIndex).map(requestedPath => requestedPath.replace(/^\.\//, ''))
   : [];
 const requestedSkills = pathArguments
   ? (separatorIndex < 0 ? [] : commandArguments.slice(separatorIndex + 1))

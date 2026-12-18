@@ -296,6 +296,20 @@ const selectRulesFixtures = [
     check: result => result.stdout === '' && result.stderr.includes(`Known skills: ${skills.join(', ')}`) ? '' : 'must list known skills to stderr and print nothing to stdout',
   },
   {
+    name: '--paths after a named skill',
+    args: ['code-general', '--paths', 'README.md'],
+    status: 2,
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+      ? '' : 'must print usage to stderr and exit 2',
+  },
+  {
+    name: 'arguments before -- without --paths',
+    args: ['code-general', '--', 'cicd-github'],
+    status: 2,
+    check: result => result.stdout === '' && result.stderr === 'usage: select-rules.mjs [--paths <path>... --] [<skill>...]\n'
+      ? '' : 'must print usage to stderr and exit 2',
+  },
+  {
     name: 'no skills',
     args: [],
     status: 0,
@@ -338,6 +352,14 @@ const selectRulesFixtures = [
       ? '' : 'must select matching guidelines before explicitly named skills',
   },
   {
+    name: 'leading ./ workflow path selects scoped skills',
+    args: ['--paths', './.github/workflows/x.yml'],
+    cwd: projectWithoutGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: cicd-github cicd-general\n'
+      ? '' : 'must strip leading ./ before matching guideline paths',
+  },
+  {
     name: 'unmatched path with no skills prints only developer rules',
     args: ['--paths', 'internal/stops/unknown.txt'],
     cwd: projectWithoutGoModule,
@@ -374,6 +396,26 @@ try {
     }
     const problem = fixture.check(result);
     if (problem) fail(`select-rules fixture "${fixture.name}" ${problem}`);
+  }
+
+  const warningScriptDirectory = path.join(selectRulesFixtureDirectory, 'warning-script');
+  fs.mkdirSync(warningScriptDirectory);
+  fs.writeFileSync(path.join(warningScriptDirectory, 'select-rules.mjs'), [
+    "process.stderr.write('Warning: before selection\\n');",
+    "process.stderr.write('select-rules: code-general\\n');",
+    "process.stderr.write('Warning: after selection\\n');",
+    "process.stdout.write('fixture rules\\n');",
+  ].join('\n'));
+  const warningRulesFile = path.join(selectRulesFixtureDirectory, 'warning-rules.md');
+  const runnerSetupScript = path.join(plugin, 'skills/developer-subagents/scripts/runner-setup.sh');
+  const warningRun = spawnSync('dash', [
+    '-c', '. "$1"; script_dir=$2; task=$3; select_rules "$4" || exit; printf "%s\\n" "$task"',
+    'fixture', runnerSetupScript, warningScriptDirectory, 'fixture task', warningRulesFile,
+  ], {encoding: 'utf8', env: {...process.env, RULE_PATHS: '', SKILLS: ''}});
+  if (warningRun.error || warningRun.status !== 0 || warningRun.stderr !== '' ||
+      warningRun.stdout !== 'fixture task\nSkills for this step: code-general.\n' ||
+      fs.readFileSync(warningRulesFile, 'utf8') !== 'fixture rules\n') {
+    fail(`runner-setup fixture "selector stderr warnings" must use the last select-rules line without leaking warnings: ${warningRun.error ?? warningRun.stderr.trim()}`);
   }
 } finally {
   fs.rmSync(selectRulesFixtureDirectory, {recursive: true, force: true});
@@ -538,6 +580,19 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         fail(`runner fixture "${runner.name}" must reject unknown skills before invoking its stub`);
       }
     }
+
+    const defaultAuthorEnvPath = path.join(homeDirectory, '.agents/author.env');
+    fs.mkdirSync(path.dirname(defaultAuthorEnvPath), {recursive: true});
+    fs.writeFileSync(defaultAuthorEnvPath, 'export GIT_AUTHOR_NAME=default-bot\n');
+    const claudeRunner = runnerFixtures.find(runner => runner.name === 'claude');
+    const defaultAuthorRun = runRunner(claudeRunner, 'default-author-env', '');
+    if (defaultAuthorRun.result.error || defaultAuthorRun.result.status !== 0 || !defaultAuthorRun.capture || defaultAuthorRun.capture.authorName !== 'default-bot') {
+      fail('runner fixture "default author file" must source $HOME/.agents/author.env when AGENTS_AUTHOR_ENV is unset');
+    } else {
+      const defaultAuthorLog = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs/default-author-env.log'), 'utf8');
+      if (!defaultAuthorLog.includes('\nauthor: default-bot\n')) fail('runner fixture "default author file" must log the sourced author name');
+    }
+    fs.rmSync(path.dirname(defaultAuthorEnvPath), {recursive: true, force: true});
 
     const opencodeFailureStatus = 7;
     const failedOpencodeRun = runRunner(runnerFixtures[2], 'opencode-failure-status', 'code-general', worktree, opencodeFailureStatus);

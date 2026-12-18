@@ -1,5 +1,8 @@
 #!/bin/sh
 
+# Contract: callers set script_dir and task; these functions set selected_skills and plugin_version.
+# The author file should set only GIT_* variables; all variables it sets are exported to the developer.
+
 load_commit_identity() {
   if [ "${AGENTS_AUTHOR_ENV+x}" = x ]; then
     author_env=$AGENTS_AUTHOR_ENV
@@ -33,8 +36,9 @@ select_rules() {
     return 1
   fi
   set +f
-  case "$selection_output" in
-    "select-rules: "*) selected_skills=${selection_output#select-rules: } ;;
+  selected_line=$(printf '%s\n' "$selection_output" | awk '/^select-rules: / {selected_line = $0} END {print selected_line}')
+  case "$selected_line" in
+    "select-rules: "*) selected_skills=${selected_line#select-rules: } ;;
     *) echo "Could not read selected skills from select-rules output" >&2; return 1 ;;
   esac
   if [ -n "$selected_skills" ]; then
