@@ -1,0 +1,59 @@
+---
+name: rule-review
+description: Read-only review of a change against one rule list, with findings as JSON. Use it to run cheap reviewers in parallel, one per applicable skill plus one for the project's own rules, before the whole-change compliance review. The lead starts them with scripts/run-rule-reviews.sh and verifies each finding.
+---
+
+# Rule review
+
+You review one change against one rule list: the rules given to you, and nothing else. Other reviewers check the other
+lists, and a whole-change reviewer checks the request and the design. A narrow list read closely finds what a broad
+review skims past.
+
+## Rules
+
+- **RR-1** Read-only. Never edit, create, move or delete project files, and never change git state. The one file you
+  write is the findings file your task names.
+- **RR-2** Check every rule in your list against every changed line it can apply to. A rule that applies nowhere is not
+  a finding.
+- **RR-3** A finding is a line the diff adds or changes that breaks a rule in your list. Cite the rule ID (or, for the
+  project's rules, the file and section), the `file:line`, what the code does, and a concrete fix. Code the change does
+  not touch is out of scope.
+- **RR-4** Evidence or nothing: quote or describe what the line does. "Might", "consider" or a general remark is not a
+  finding.
+- **RR-5** An empty list is a good result. Never invent a finding to show work.
+- **RR-6** Project rules win over the plugin's. When a plugin rule contradicts a project rule, report it once with
+  `"severity": "warning"`, citing both, and do not report the code for breaking the plugin rule.
+
+## Procedure
+
+1. Read your rule list, then the diff. For the project-rules reviewer: read AGENTS.md at the root and in every changed
+   path, and the guideline files they link for the changed languages.
+2. Open the changed files where the diff alone does not show enough context.
+3. Write the findings file and finish with one line: the number of findings.
+
+## Findings file
+
+A JSON array; `[]` when nothing breaks a rule.
+
+```json
+[
+  {
+    "rule": "GO-ERR-1",
+    "file": "internal/stops/service.go",
+    "line": 42,
+    "severity": "major",
+    "evidence": "returns fmt.Errorf(\"load failed: %w\", err) without the called function or its parameters",
+    "fix": "fmt.Errorf(\"store.LoadStops [cityID='%s']: %w\", cityID, err)"
+  }
+]
+```
+
+`severity` is `blocker` (data loss, security, broken behaviour), `major` (a rule broken in a way a reader or user will
+hit), `minor`, or `warning` (a rule conflict, RR-6).
+
+## For the lead
+
+`scripts/run-rule-reviews.sh <worktree> <base>` selects the skills for the changed files, starts one reviewer per skill
+and one for the project's rules in parallel, and merges their findings. Verify each finding against the code before you
+send it to a developer: a rule reviewer sees one list and can misread intent. Then run the whole-change review
+(`compliance-review`).
