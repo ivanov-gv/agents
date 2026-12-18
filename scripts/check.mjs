@@ -245,9 +245,17 @@ const developerRules = read('plugins/agents/skills/developer-subagents/developer
 const selectRulesFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-select-rules-fixtures-'));
 const projectWithoutGoModule = path.join(selectRulesFixtureDirectory, 'without-go-module');
 const projectWithGoModule = path.join(selectRulesFixtureDirectory, 'with-go-module');
+const projectWithNestedGoModule = path.join(selectRulesFixtureDirectory, 'with-nested-go-module');
+const projectWithOtherGoModule = path.join(selectRulesFixtureDirectory, 'with-other-go-module');
 fs.mkdirSync(projectWithoutGoModule);
 fs.mkdirSync(projectWithGoModule);
 fs.writeFileSync(path.join(projectWithGoModule, 'go.mod'), 'module fixture\n');
+const nestedGoModuleDirectory = path.join(projectWithNestedGoModule, 'services/backend');
+const unrelatedGoModuleDirectory = path.join(projectWithOtherGoModule, 'other');
+fs.mkdirSync(nestedGoModuleDirectory, {recursive: true});
+fs.mkdirSync(unrelatedGoModuleDirectory, {recursive: true});
+fs.writeFileSync(path.join(nestedGoModuleDirectory, 'go.mod'), 'module fixture\n');
+fs.writeFileSync(path.join(unrelatedGoModuleDirectory, 'go.mod'), 'module fixture\n');
 const wildcardPluginDirectory = path.join(selectRulesFixtureDirectory, 'wildcard-plugin');
 const wildcardSkillsDirectory = path.join(wildcardPluginDirectory, 'skills');
 const wildcardScriptDirectory = path.join(wildcardSkillsDirectory, 'developer-subagents', 'scripts');
@@ -351,6 +359,22 @@ const selectRulesFixtures = [
     status: 0,
     check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
       ? '' : 'must select code-golang-testing when go.mod exists',
+  },
+  {
+    name: 'Go test path selects gated skills with go.mod in an ancestor folder',
+    args: ['--paths', 'services/backend/internal/x_test.go'],
+    cwd: projectWithNestedGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure code-golang-testing\n'
+      ? '' : 'must select code-golang-testing when go.mod exists in an ancestor folder',
+  },
+  {
+    name: 'Go test path does not select gated skills with go.mod in an unrelated folder',
+    args: ['--paths', 'services/backend/internal/x_test.go'],
+    cwd: projectWithOtherGoModule,
+    status: 0,
+    check: result => result.stderr === 'select-rules: code-general code-general-testing code-golang-conventions code-golang-errors code-golang-structure\n'
+      ? '' : 'must omit code-golang-testing when go.mod exists only in an unrelated folder',
   },
   {
     name: 'root README path precedes explicitly named skill',

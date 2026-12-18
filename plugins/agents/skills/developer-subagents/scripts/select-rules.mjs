@@ -46,6 +46,21 @@ function globToRegExp(glob) {
   return new RegExp(`${source}$`);
 }
 
+function requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile) {
+  const absoluteRequestedPath = path.resolve(projectRoot, requestedPath);
+  const relativeRequestedPath = path.relative(projectRoot, absoluteRequestedPath);
+  const requestedPathIsOutsideProject = relativeRequestedPath === '..' ||
+    relativeRequestedPath.startsWith(`..${path.sep}`) || path.isAbsolute(relativeRequestedPath);
+  if (requestedPathIsOutsideProject) return false;
+
+  let currentDirectory = absoluteRequestedPath === projectRoot ? projectRoot : path.dirname(absoluteRequestedPath);
+  while (true) {
+    if (fs.existsSync(path.resolve(currentDirectory, requiredFile))) return true;
+    if (currentDirectory === projectRoot) return false;
+    currentDirectory = path.dirname(currentDirectory);
+  }
+}
+
 const commandArguments = process.argv.slice(2);
 const rulesOnly = commandArguments[0] === '--rules-only';
 const argumentOffset = rulesOnly ? 1 : 0;
@@ -71,10 +86,12 @@ if (requestedPaths.length) {
   const guidelines = JSON.parse(fs.readFileSync(guidelinesPath, 'utf8')).guidelines;
   for (const guideline of guidelines) {
     const pathPatterns = guideline.paths.map(globToRegExp);
-    const matchesRequestedPath = requestedPaths.some(requestedPath => pathPatterns.some(pattern => pattern.test(requestedPath)));
-    if (!matchesRequestedPath) continue;
-    const requiredFilesExist = (guideline.requires ?? []).every(requiredFile => fs.existsSync(path.resolve(projectRoot, requiredFile)));
-    if (requiredFilesExist) pathSelectedSkills.push(guideline.skill);
+    const guidelineAppliesToRequestedPath = requestedPaths.some(requestedPath => {
+      if (!pathPatterns.some(pattern => pattern.test(requestedPath))) return false;
+      return (guideline.requires ?? []).every(requiredFile =>
+        requiredFileExistsInPathAncestors(projectRoot, requestedPath, requiredFile));
+    });
+    if (guidelineAppliesToRequestedPath) pathSelectedSkills.push(guideline.skill);
   }
 }
 
