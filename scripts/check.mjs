@@ -2395,6 +2395,129 @@ for (const [command, shouldFire] of checklistFixtures) {
   if (!shouldFire && result.stdout !== '') fail(`hooks/brief-checklist.sh: ${label} should produce no output`);
 }
 
+const contributeCliFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-contribute-cli-fixtures-'));
+const contributeCliBinDirectory = path.join(contributeCliFixtureDirectory, 'bin');
+const contributeCliStateDirectory = path.join(contributeCliFixtureDirectory, 'state');
+const watchPrsScript = path.join(plugin, 'skills/contribute-cli/scripts/watch-prs.sh');
+const waitForScript = path.join(plugin, 'skills/contribute-cli/scripts/wait-for.sh');
+fs.mkdirSync(contributeCliBinDirectory);
+fs.mkdirSync(contributeCliStateDirectory);
+fs.writeFileSync(path.join(contributeCliBinDirectory, 'contribute'), '#!/usr/bin/env bash\nprintf "%s\\n" ghs_fixture\n', {mode: 0o755});
+fs.writeFileSync(path.join(contributeCliBinDirectory, 'gh'), `#!/usr/bin/env bash
+if [[ "$1" == pr && "$2" == view ]]; then
+  countFile="$WATCH_FIXTURE_STATE/view-count"
+  count=0
+  [[ -f "$countFile" ]] && read -r count < "$countFile"
+  count=$((count + 1))
+  printf '%s\\n' "$count" > "$countFile"
+  if (( count == 1 )); then
+    printf '%s\\n' 'temporary gh failure' >&2
+    exit 1
+  fi
+  if (( count < 4 )); then
+    printf 'OPEN\\t12345678\\tAPPROVED\\tCLEAN\\n'
+  else
+    printf 'CLOSED\\t12345678\\tAPPROVED\\tCLEAN\\n'
+  fi
+elif [[ "$1" == pr && "$2" == checks ]]; then
+  if [[ "$WATCH_CHECK" != 'release gate' ]]; then exit 9; fi
+  count=0
+  read -r count < "$WATCH_FIXTURE_STATE/view-count"
+  if (( count < 4 )); then
+    printf 'fail\\tlint, unit\\n'
+    exit 1
+  fi
+  printf 'none\\t\\n'
+elif [[ "$1" == api ]]; then
+  endpoint=$3
+  if [[ "$endpoint" == */issues/*/comments\?since=* ]]; then
+    countFile="$WATCH_FIXTURE_STATE/comment-count"
+    count=0
+    [[ -f "$countFile" ]] && read -r count < "$countFile"
+    count=$((count + 1))
+    printf '%s\\n' "$count" > "$countFile"
+    if (( count == 1 )); then printf '%s\\n' 'PR #43 comment by reviewer: First line'; fi
+  elif [[ "$endpoint" == */pulls/*/reviews ]]; then
+    countFile="$WATCH_FIXTURE_STATE/review-count"
+    count=0
+    [[ -f "$countFile" ]] && read -r count < "$countFile"
+    count=$((count + 1))
+    printf '%s\\n' "$count" > "$countFile"
+    if (( count == 1 )); then printf '%s\\n' 'PR #43 review APPROVED by owner: Approved'; fi
+  fi
+elif [[ "$1" == run && "$2" == list ]]; then
+  case "$WAIT_FIXTURE_RUN" in
+    success) printf 'completed\\tsuccess\\thttps://example.test/runs/1\\n' ;;
+    failure) printf 'completed\\tfailure\\thttps://example.test/runs/2\\n' ;;
+    pending) printf 'in_progress\\t\\t\\n' ;;
+    *) exit 1 ;;
+  esac
+else
+  exit 1
+fi
+`, {mode: 0o755});
+fs.writeFileSync(path.join(contributeCliBinDirectory, 'npm'), `#!/usr/bin/env bash
+if [[ "$1" != view || "$2" != package@1.2.3 || "$3" != version || "$4" != --registry || "$5" != https://registry.example.test ]]; then exit 9; fi
+[[ "$NPM_FIXTURE_RESULT" == success ]]
+`, {mode: 0o755});
+const contributeCliEnvironment = {
+  ...process.env,
+  PATH: `${contributeCliBinDirectory}${path.delimiter}${process.env.PATH}`,
+  REPO: 'owner/repository',
+  WATCH_FIXTURE_STATE: contributeCliStateDirectory,
+  WATCH_INTERVAL: '0',
+};
+const runContributeCliFixture = (script, args, environment = {}) => spawnSync('bash', [script, ...args], {
+  encoding: 'utf8',
+  env: {...contributeCliEnvironment, ...environment},
+  timeout: 10000,
+});
+try {
+  const watchResult = runContributeCliFixture(watchPrsScript, ['--check', 'release gate', '43'], {WATCH_CHECK: 'environment gate'});
+  if (watchResult.error || watchResult.status !== 0) {
+    fail(`watch-prs change/unchanged/closed fixture failed: ${watchResult.error ?? `exit ${watchResult.status}: ${watchResult.stderr.trim()}`}`);
+  } else {
+    const watchLines = watchResult.stdout.trim().split('\n');
+    const openEvents = watchLines.filter(line => line.startsWith('PR #43 state=OPEN'));
+    if (openEvents.length !== 1) fail(`watch-prs must print once for a changed PR and stay silent on an unchanged round: ${watchResult.stdout.trim()}`);
+    if (!watchLines.some(line => line.includes('state=OPEN head=12345678 review=APPROVED merge=CLEAN check=fail failed=[lint, unit]'))) {
+      fail(`watch-prs change fixture must include the short head, review, merge, check and failed jobs: ${watchResult.stdout.trim()}`);
+    }
+    if (!watchLines.some(line => line.includes('state=CLOSED'))) fail('watch-prs must report the closed PR before exiting');
+    if (!watchLines.some(line => line.includes('state=CLOSED head=12345678 review=APPROVED merge=CLEAN check=none'))) {
+      fail(`watch-prs must print none when the required check is absent: ${watchResult.stdout.trim()}`);
+    }
+    if (!watchLines.includes('PR #43 comment by reviewer: First line')) fail('watch-prs must print a new issue comment first line');
+    if (!watchLines.includes('PR #43 review APPROVED by owner: Approved')) fail('watch-prs must print a new review first line');
+    if (watchLines.length !== 4) fail(`watch-prs must emit only the two changed summaries and two new events: ${watchResult.stdout.trim()}`);
+    if (watchResult.stderr !== '') fail(`watch-prs must suppress transient gh failure noise: ${watchResult.stderr.trim()}`);
+    const viewCount = Number(fs.readFileSync(path.join(contributeCliStateDirectory, 'view-count'), 'utf8'));
+    if (viewCount !== 4) fail(`watch-prs must retry after gh failure and exit after the PR closes; got ${viewCount} state polls`);
+  }
+
+  const npmResult = runContributeCliFixture(waitForScript, ['npm', 'package', '1.2.3', '--registry', 'https://registry.example.test'], {NPM_FIXTURE_RESULT: 'success'});
+  if (npmResult.error || npmResult.status !== 0) fail(`wait-for npm success fixture failed: ${npmResult.error ?? `exit ${npmResult.status}: ${npmResult.stderr.trim()}`}`);
+
+  const workflowSuccessResult = runContributeCliFixture(waitForScript, ['run', 'ci.yml', '1234567890abcdef', '--timeout', '1'], {WAIT_FIXTURE_RUN: 'success'});
+  if (workflowSuccessResult.error || workflowSuccessResult.status !== 0 ||
+      !workflowSuccessResult.stdout.includes('success') || !workflowSuccessResult.stdout.includes('https://example.test/runs/1')) {
+    fail(`wait-for workflow success fixture must print its conclusion and URL: ${workflowSuccessResult.error ?? `exit ${workflowSuccessResult.status}: ${workflowSuccessResult.stdout.trim()} ${workflowSuccessResult.stderr.trim()}`}`);
+  }
+
+  const workflowFailureResult = runContributeCliFixture(waitForScript, ['run', 'ci.yml', '1234567890abcdef', '--timeout', '1'], {WAIT_FIXTURE_RUN: 'failure'});
+  if (workflowFailureResult.error || workflowFailureResult.status !== 1 ||
+      !workflowFailureResult.stdout.includes('failure') || !workflowFailureResult.stdout.includes('https://example.test/runs/2')) {
+    fail(`wait-for workflow failure fixture must report the conclusion and exit 1: ${workflowFailureResult.error ?? `exit ${workflowFailureResult.status}: ${workflowFailureResult.stdout.trim()} ${workflowFailureResult.stderr.trim()}`}`);
+  }
+
+  const timeoutResult = runContributeCliFixture(waitForScript, ['npm', 'package', '1.2.3', '--timeout', '0'], {NPM_FIXTURE_RESULT: 'missing'});
+  if (timeoutResult.error || timeoutResult.status !== 2 || !timeoutResult.stdout.toLowerCase().includes('timed out')) {
+    fail(`wait-for timeout fixture must report timeout and exit 2: ${timeoutResult.error ?? `exit ${timeoutResult.status}: ${timeoutResult.stdout.trim()} ${timeoutResult.stderr.trim()}`}`);
+  }
+} finally {
+  fs.rmSync(contributeCliFixtureDirectory, {recursive: true, force: true});
+}
+
 if (problems.length) {
   console.error(problems.map(p => `check: ${p}`).join('\n'));
   process.exit(1);
