@@ -12,8 +12,8 @@ these rules:
 
 ## Which developer
 
-1. Run `scripts/dev-availability.sh` at session start and before a long step. Use `--models "tool/model …"` to probe
-   specific models; the result includes short real-call status and Antigravity usage pools.
+1. Run `scripts/dev-availability.sh` before sessions/long steps. `--models` replaces defaults (unique, in order, max 4
+   parallel); output: call status and redacted `agy` usage.
 2. Follow the user's or project's developer and model preferences, including any provider-diversity rule. Otherwise,
    choose from the availability result and `scripts/scoreboard.sh summary`, not a ranking prescribed by this skill.
 3. Record every step with `scripts/scoreboard.sh add`, including repository, issue/step, lead harness, developer tool,
@@ -21,6 +21,7 @@ these rules:
    `AGENTS_SCOREBOARD` selects a shared alternate path.
 4. Compare time to an approved result, including review rounds. Use `summary --repo <owner/name>` and optionally
    `--since <YYYY-MM-DD>` to compare the relevant work; a fast first pass needing several rounds loses.
+   `migrate` appends; running it twice duplicates rows. `summary` omits verdict-less rows from approval share.
 
 ## How to run
 

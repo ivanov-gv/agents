@@ -27,6 +27,10 @@ ensure_scoreboard_directory() {
   mkdir -p "$scoreboard_directory" || error "cannot create scoreboard directory: $scoreboard_directory" 1
 }
 
+require_flock() {
+  command -v flock >/dev/null 2>&1 || error 'flock is required' 1
+}
+
 append_header_if_needed() {
   if [[ ! -s $scoreboard_file ]]; then
     printf '%s\n' "$scoreboard_header" >&9 || error "cannot write scoreboard: $scoreboard_file" 1
@@ -51,7 +55,7 @@ case "$command_name" in
     verdict=
     note=
     while (($#)); do
-      if (($# < 2)); then error "missing value for $1"; fi
+      if (($# < 2)) || [[ $2 == --* ]]; then error "missing value for $1"; fi
       option=$1
       value=$2
       shift 2
@@ -79,6 +83,7 @@ case "$command_name" in
       approved|reworked|abandoned) ;;
       *) error '--verdict must be approved, reworked, or abandoned' ;;
     esac
+    require_flock
     ensure_scoreboard_directory
     exec 9>>"$scoreboard_file" || error "cannot open scoreboard: $scoreboard_file" 1
     flock -x 9 || error "cannot lock scoreboard: $scoreboard_file" 1
@@ -92,7 +97,7 @@ case "$command_name" in
     since=
     repo_filter=
     while (($#)); do
-      if (($# < 2)); then error "missing value for $1"; fi
+      if (($# < 2)) || [[ $2 == --* ]]; then error "missing value for $1"; fi
       option=$1
       value=$2
       shift 2
@@ -120,6 +125,7 @@ case "$command_name" in
         model[key] = $6
         steps[key]++
         if ($11 == "approved") approved[key]++
+        if ($11 == "approved" || $11 == "reworked" || $11 == "abandoned") verdict_count[key]++
         if ($8 ~ /^[0-9]+([.][0-9]+)?$/) {
           rounds[key] += $8
           round_count[key]++
@@ -131,16 +137,17 @@ case "$command_name" in
       }
       END {
         for (key in steps) {
-          share = approved[key] / steps[key]
+          share = verdict_count[key] ? approved[key] / verdict_count[key] : -1
+          share_text = verdict_count[key] ? sprintf("%.0f%%", share * 100) : "n/a"
           mean_rounds = round_count[key] ? rounds[key] / round_count[key] : "n/a"
           mean_minutes = minute_count[key] ? minutes[key] / minute_count[key] : "n/a"
           sort_minutes = minute_count[key] ? mean_minutes : 999999999
-          printf "%.12f\t%.12f\t%s\t%s\t%d\t%d\t%s\t%s\n", share, sort_minutes, tool[key], model[key], steps[key], approved[key], mean_rounds, mean_minutes
+          printf "%.12f\t%.12f\t%s\t%s\t%d\t%s\t%s\t%s\n", share, sort_minutes, tool[key], model[key], steps[key], share_text, mean_rounds, mean_minutes
         }
       }
     ' "$scoreboard_file" | LC_ALL=C sort -t $'\t' -k1,1nr -k2,2n | awk -F '\t' '
       {
-        printf "%-14s %-24s %7d %9.0f%% %12s %13s\n", $3, $4, $5, $6 / $5 * 100, ($7 == "n/a" ? $7 : sprintf("%.1f", $7)), ($8 == "n/a" ? $8 : sprintf("%.1f", $8))
+        printf "%-14s %-24s %7d %9s %12s %13s\n", $3, $4, $5, $6, ($7 == "n/a" ? $7 : sprintf("%.1f", $7)), ($8 == "n/a" ? $8 : sprintf("%.1f", $8))
       }
     '
     ;;
@@ -148,10 +155,11 @@ case "$command_name" in
     (($# == 1)) || usage
     old_file=$1
     [[ -f $old_file && -r $old_file ]] || error "cannot read old scoreboard: $old_file"
-    ensure_scoreboard_directory
     if [[ -e $scoreboard_file && $old_file -ef $scoreboard_file ]]; then
       error 'source and destination scoreboard are the same file'
     fi
+    require_flock
+    ensure_scoreboard_directory
     migration_file=$(mktemp "${TMPDIR:-/tmp}/agents-scoreboard-migrate.XXXXXX") || error 'cannot create migration temporary file' 1
     trap 'rm -f -- "$migration_file"' EXIT
     migration_result=$(awk -F '\t' -v OFS='\t' -v output_file="$migration_file" '
@@ -195,17 +203,47 @@ case "$command_name" in
           skipped++
           next
         }
-        date = $(header["date"])
+        date = task = step = developer = model = old_rounds = old_minutes = outcome = review_findings = quota = ""
+        if (NF == 5) {
+          task = $1
+          developer = $2
+          model = $3
+          old_minutes = $4
+          review_findings = $5
+        } else if (NF == 7) {
+          date = $1
+          task = $2
+          step = $3
+          developer = $4
+          old_rounds = $5
+          old_minutes = $6
+          outcome = $7
+        } else if (NF == 8) {
+          date = $1
+          task = $2
+          developer = $3
+          model = $4
+          old_rounds = $5
+          old_minutes = $6
+          quota = $7
+          outcome = $8
+        } else if (NF == 10 || NF == 11) {
+          date = $1
+          task = $2
+          step = $3
+          developer = $4
+          model = $5
+          old_rounds = $6
+          old_minutes = $7
+          outcome = $8
+          review_findings = $9
+          if (NF == 11) quota = $11
+        } else {
+          skipped++
+          next
+        }
         if (date !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) date = ""
-        task = header["task"] <= NF ? $(header["task"]) : ""
-        step = header["step"] <= NF ? $(header["step"]) : ""
-        developer = header["developer"] <= NF ? $(header["developer"]) : ""
-        model = header["model"] <= NF ? $(header["model"]) : ""
-        old_rounds = header["round"] <= NF ? $(header["round"]) : ""
-        old_minutes = header["minutes"] <= NF ? $(header["minutes"]) : ""
-        outcome = header["outcome"] <= NF ? tolower(trim($(header["outcome"]))) : ""
-        review_findings = header["review_findings"] <= NF ? $(header["review_findings"]) : ""
-        quota = header["quota_used"] <= NF ? $(header["quota_used"]) : ""
+        outcome = tolower(trim(outcome))
         if (task != "" && step != "") step = task ": " step
         else if (task != "") step = task
         rounds = number(old_rounds)
