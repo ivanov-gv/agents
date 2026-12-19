@@ -1,7 +1,7 @@
 ---
-summary: The lead's working method around developer runs: principles, hard steps, watching, stopping, verifying, a session
+summary: The lead's working method around developer runs: principles, hard steps, watching, stopping, verifying, PRs and the owner, the machine, rule conflicts, a session
 rules: ../SKILL.md
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 # Lead method
@@ -57,6 +57,41 @@ The judgment around the runner scripts. The skill states the limits; this page e
 4. Read the diff where a script flagged something, and look for the recurring faults the skill lists.
 5. For UI, build it, take a screenshot and look at it: layout and paint bugs pass every test.
 6. Measure timing yourself on a quiet machine, before and after; say plainly when there is no saving.
+
+## PRs and the owner
+
+- After every push, put all your open PRs under one monitor: the required check's result with the names of failed
+  jobs, the review decision, the merge state, and new comments and reviews. Re-arm it when it expires while a PR is
+  open. On a failure, read the failed job's log at once. Merge only with the owner's approval at the current head and
+  the required check green.
+- Answer the owner's questions first, then stop: a question is not a go-ahead, and a plain "why?" asks for the
+  reasoning, not for a change. Hold a recommendation unless the question shows a real flaw.
+- Decide implementation details from the project's decisions and contracts, and record them in the PR. Ask only about
+  what changes the product or invents a value: on the issue, with counts, named examples, two options and a
+  recommendation. Record an answer given in chat on the issue before acting on it.
+- GitHub timestamps are UTC. Find replies by the question comment's `created_at`, never by a time typed from the local
+  clock.
+
+## The machine
+
+- Check free memory and disk before starting runs. On a laptop, one browser suite at a time; run the full suite when no
+  developer is testing.
+- When the harness stops background jobs for low memory, restart them one at a time without asking, and say what was
+  stopped in your next update.
+- Remove finished worktrees and scratch you no longer need; keep the files of running runs. Temporary folders can vanish
+  at a reboot, so reproducible work uses committed inputs.
+- Before a PR, build each touched project once with only the tools CI has on PATH: a lead-only tool (a Python virtual
+  environment, a global binary) hides a missing build dependency.
+
+## When a rule blocks a design
+
+1. Restate the rule's intent and the failure it prevents. Distrust a workaround that keeps the wording and breaks the
+   purpose.
+2. Test the constraint instead of inferring it from documentation.
+3. Look for the platform mechanism that serves the intent.
+4. Make the exception as narrow as possible and enforce it in code or tests.
+5. Record the rule, the constraint, the reasoning and the exact scope in the project's decision record as an outcome
+   note, without changing the rule, and bring it to the rule's owner for approval.
 
 ## A session
 

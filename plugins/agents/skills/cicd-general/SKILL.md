@@ -89,6 +89,14 @@ CD workflows:
   recheck the approved behaviour in a browser; the step is not done until both match.
 - Tests run on the deliverable, not a stand-in: a fixture build may pass while the product is absent.
 
+## Prove it ran
+
+- A green gate that skipped the changed path proves nothing. Before merging a pipeline change, read its run on the
+  change's own branch: the job ran, the new step ran, the fallback was reached. When PR checks do not select it,
+  dispatch the workflow with inputs that reach it.
+- Rerun a failed job only for a known flaky test that has an issue, and add the failure to that issue. Read and fix
+  every other failure.
+
 ## CD smell test
 
 - A CD job is "pull by SHA → copy into the target → deploy". Nothing else.

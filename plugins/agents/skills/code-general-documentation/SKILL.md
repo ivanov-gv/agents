@@ -21,6 +21,8 @@ Rules:
 
 - Take the parts and their order from the subject: steps of a journey, stages of work, components from small to large.
   Do not force one template on different subjects.
+- Explain outcomes, not history: no dated paragraphs, timelines or "later" stories. An incident keeps what happened
+  and the rule it led to. Keep a date only when it is the fact itself.
 - Before writing a new document that holds product decisions, show the owner the headings in order and the idea behind
   them. A wrong split is cheap to fix in a list of headings.
 

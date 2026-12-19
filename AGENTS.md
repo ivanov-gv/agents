@@ -18,6 +18,8 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 - Must-follow skills get path globs in `guidelines.json`. The reviewer uses them to pick the skills that apply to a change, and `install.sh --claude-rules` turns them into `.claude/rules`. Such a skill is loaded whole. Every skill stays under `skillMaxBytes` in guidelines.json (8 KiB); move explanations and long examples to references or shared docs.
 - The reviewer exists twice as thin wrappers of the skill: `plugins/agents/agents/compliance-reviewer.md` (Claude plugin agent, no editing tools) and `plugins/agents/codex/agents/compliance-reviewer.toml` (Codex plugins cannot ship agents; installed with `install.sh --codex-agents`). Change the procedure only in the skill.
 - Keep `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` in sync (name, version, description). Bump the version for every release; both agents cache plugins by version.
+- Skills give abilities; a project's or user's instructions choose which to use. Keep preferences (which developer or
+  model comes first) out of skills.
 - No build artifacts, lock files, or binaries.
 
 ## Skills
