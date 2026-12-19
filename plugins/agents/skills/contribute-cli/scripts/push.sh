@@ -6,7 +6,8 @@ if [[ -n "${AGENTS_PUSH_PATH:-}" ]]; then
   export PATH
 fi
 
-scriptDirectory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+scriptRelativeDirectory=$(dirname -- "${BASH_SOURCE[0]}")
+scriptDirectory=$(cd -- "$scriptRelativeDirectory" && pwd)
 . "$scriptDirectory/gh-app.sh"
 
 refuse() {
@@ -67,10 +68,14 @@ exec 9>>"$temporaryDirectory/agents-push.lock"
 flock 9
 
 authorization=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
-extraHeader="http.https://github.com/.extraheader=AUTHORIZATION: basic $authorization"
+extraHeader="AUTHORIZATION: basic $authorization"
 case "$operation" in
   branch) refspec="HEAD:refs/heads/$refName" ;;
   tag) refspec="refs/tags/$refName" ;;
   delete) refspec=":refs/heads/$refName" ;;
 esac
-git -C "$worktree" -c credential.helper= -c "$extraHeader" push "$remoteUrl" "$refspec"
+# The header goes through the environment, not argv, so it never shows in the process list.
+GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
+  GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1="$extraHeader" \
+  git -C "$worktree" push "$remoteUrl" "$refspec"

@@ -1251,6 +1251,7 @@ try {
   const githubLogPath = path.join(githubScriptFixtureDirectory, 'gh.log');
   const issueLogPath = path.join(githubScriptFixtureDirectory, 'issue.log');
   const gitLogPath = path.join(githubScriptFixtureDirectory, 'git.log');
+  const gitEnvironmentLogPath = path.join(githubScriptFixtureDirectory, 'git-env.log');
   const sleepLogPath = path.join(githubScriptFixtureDirectory, 'sleep.log');
   fs.mkdirSync(githubStubDirectory);
   fs.mkdirSync(githubTemporaryDirectory);
@@ -1270,11 +1271,15 @@ try {
     '      if [ "$viewCount" -eq 1 ]; then printf \'%s\\n\' "$MERGE_PR_DATA_FIRST"; else printf \'%s\\n\' "$MERGE_PR_DATA"; fi',
     '    else printf \'%s\\n\' "$MERGE_PR_DATA"; fi',
     '    ;;',
-    '  pr:merge) printf \'%s\\n\' "$@" >> "$GH_LOG" ;;',
-    '  api:user) printf \'app-bot[bot]\\n\' ;;',
+    '  pr:merge)',
+    '    if [ -n "${GH_MERGE_FAIL:-}" ]; then printf \'gh says no\\n\' >&2; exit 1; fi',
+    '    printf \'%s\\n\' "$@" >> "$GH_LOG"',
+    '    ;;',
+    '  api:-H) printf \'%s\\n\' "${MERGE_PR_STACK:-}" ;;',
+    '  api:user) printf \'ai-contributor-helper[bot]\\n\' ;;',
     '  api:graphql)',
     '    case "$*" in',
-    '      *viewer*) printf \'app-bot[bot]\\n\' ;;',
+    '      *viewer*) printf \'ai-contributor-helper[bot]\\n\' ;;',
     '      *)',
     '        printf \'%s\\n\' "$@" >> "$ISSUE_LOG"',
     '        case "$*" in',
@@ -1306,6 +1311,7 @@ try {
     '#!/bin/sh',
     'set -eu',
     'printf \'%s\\n\' "$@" >> "$GIT_LOG"',
+    'env | grep \'^GIT_CONFIG_\' | sort >> "$GIT_ENV_LOG" || true',
     'if { [ "$1" = remote ] && [ "$2" = get-url ]; } || { [ "$1" = -C ] && [ "$3" = remote ]; }; then',
     '  printf \'git@github.com:owner/repository.git\\n\'',
     'fi',
@@ -1328,6 +1334,7 @@ try {
     GH_LOG: githubLogPath,
     ISSUE_LOG: issueLogPath,
     GIT_LOG: gitLogPath,
+    GIT_ENV_LOG: gitEnvironmentLogPath,
     SLEEP_LOG: sleepLogPath,
   };
   const ghAppScript = path.join(githubScriptsDirectory, 'gh-app.sh');
@@ -1357,7 +1364,7 @@ try {
   const successfulCheck = {name: 'CI gate', status: 'COMPLETED', conclusion: 'SUCCESS'};
   const basePullRequest = {
     headRefOid: expectedHead,
-    author: {login: 'app-bot[bot]'},
+    author: {login: 'app/ai-contributor-helper'}, // the shape `gh pr view` returns for an app; the viewer login is "<slug>[bot]"
     baseRefName: 'feature/work',
     reviews: [approvedReview],
     statusCheckRollup: [successfulCheck],
@@ -1368,6 +1375,8 @@ try {
     {name: 'not approved', pullRequest: {...basePullRequest, reviews: [{...approvedReview, state: 'COMMENTED'}]}, reason: 'owner has not approved'},
     {name: 'approval followed by changes requested', pullRequest: {...basePullRequest, reviews: [approvedReview, {author: {login: 'reviewer'}, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T11:00:00Z'}]}, reason: 'changes requested after approval'},
     {name: 'check failed', pullRequest: {...basePullRequest, statusCheckRollup: [{...successfulCheck, conclusion: 'FAILURE'}]}, reason: 'required check CI gate did not pass'},
+    {name: 'wrong author with an explicit --author', pullRequest: basePullRequest, args: ['--author', 'someone-else[bot]'], reason: 'PR author does not match app'},
+    {name: 'later changes requested after owner comment', pullRequest: {...basePullRequest, reviews: [approvedReview, {author: {login: 'owner'}, state: 'COMMENTED', submittedAt: '2026-01-01T10:30:00Z'}, {author: {login: 'reviewer'}, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T11:00:00Z'}]}, reason: 'changes requested after approval'},
     {name: 'base prefix mismatch', pullRequest: basePullRequest, args: ['--base-prefix', 'main'], reason: 'base branch does not match prefix'},
   ];
   for (const fixture of mergeRefusalFixtures) {
@@ -1406,6 +1415,64 @@ try {
     fail(`merge-pr success fixture must squash-merge with the matched head SHA: ${mergeSuccessResult.error ?? `exit ${mergeSuccessResult.status}: ${mergeSuccessResult.stdout.trim()} ${mergeSuccessResult.stderr.trim()} ${mergeLog.trim()}`}`);
   }
 
+  const acceptedVariants = [
+    {name: 'default author', args: []},
+    {name: '--author in bot form', args: ['--author', 'ai-contributor-helper[bot]']},
+    {name: '--author in app form', args: ['--author', 'app/ai-contributor-helper']},
+    {name: 'owner comment after approval', args: [], pullRequest: {...basePullRequest, reviews: [approvedReview, {author: {login: 'owner'}, state: 'COMMENTED', submittedAt: '2026-01-01T10:30:00Z'}]}},
+  ];
+  for (const variant of acceptedVariants) {
+    fs.writeFileSync(githubLogPath, '');
+    const variantResult = spawnSync('bash', [mergeScript, '43', expectedHead, ...variant.args], {
+      cwd: githubWorktree,
+      env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(variant.pullRequest ?? basePullRequest)},
+      encoding: 'utf8',
+    });
+    if (variantResult.error || variantResult.status !== 0 || variantResult.stderr !== '' ||
+        !fs.readFileSync(githubLogPath, 'utf8').includes(`--match-head-commit\n${expectedHead}\n`)) {
+      fail(`merge-pr fixture "${variant.name}" must merge: ${variantResult.error ?? `exit ${variantResult.status}: ${variantResult.stdout.trim()} ${variantResult.stderr.trim()}`}`);
+    }
+  }
+
+  fs.writeFileSync(githubLogPath, '');
+  const stackedResult = spawnSync('bash', [mergeScript, '43', expectedHead], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(basePullRequest), MERGE_PR_STACK: '{"id":7}'},
+    encoding: 'utf8',
+  });
+  if (stackedResult.error || stackedResult.status === 0 || stackedResult.stdout !== '' ||
+      stackedResult.stderr.trim() !== 'stacked PR: merge the stack with gh stack merge after this check passes' ||
+      fs.readFileSync(githubLogPath, 'utf8') !== '') {
+    fail(`merge-pr fixture must refuse a stacked PR without merging: ${stackedResult.error ?? `exit ${stackedResult.status}: ${stackedResult.stdout.trim()} ${stackedResult.stderr.trim()}`}`);
+  }
+  const checkOnlyResult = spawnSync('bash', [mergeScript, '43', expectedHead, '--check-only'], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(basePullRequest), MERGE_PR_STACK: '{"id":7}'},
+    encoding: 'utf8',
+  });
+  if (checkOnlyResult.error || checkOnlyResult.status !== 0 || checkOnlyResult.stderr !== '' ||
+      fs.readFileSync(githubLogPath, 'utf8') !== '') {
+    fail(`merge-pr --check-only fixture must pass a stacked PR without merging: ${checkOnlyResult.error ?? `exit ${checkOnlyResult.status}: ${checkOnlyResult.stdout.trim()} ${checkOnlyResult.stderr.trim()}`}`);
+  }
+  const checkOnlyFailureResult = spawnSync('bash', [mergeScript, '43', expectedHead, '--check-only'], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify({...basePullRequest, author: {login: 'someone-else'}})},
+    encoding: 'utf8',
+  });
+  if (checkOnlyFailureResult.error || checkOnlyFailureResult.status === 0 ||
+      checkOnlyFailureResult.stderr.trim() !== 'PR author does not match app') {
+    fail(`merge-pr --check-only fixture must still refuse a failed check: ${checkOnlyFailureResult.error ?? `exit ${checkOnlyFailureResult.status}: ${checkOnlyFailureResult.stderr.trim()}`}`);
+  }
+  const mergeFailureResult = spawnSync('bash', [mergeScript, '43', expectedHead], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(basePullRequest), GH_MERGE_FAIL: '1'},
+    encoding: 'utf8',
+  });
+  if (mergeFailureResult.error || mergeFailureResult.status === 0 ||
+      mergeFailureResult.stderr !== 'gh pr merge failed\ngh says no\n') {
+    fail(`merge-pr fixture must print gh's stderr after the refusal reason: ${mergeFailureResult.error ?? `exit ${mergeFailureResult.status}: ${mergeFailureResult.stderr.trim()}`}`);
+  }
+
   const pendingPullRequest = {...basePullRequest, statusCheckRollup: [{name: 'CI gate', status: 'IN_PROGRESS'}]};
   fs.writeFileSync(githubLogPath, '');
   fs.writeFileSync(sleepLogPath, '');
@@ -1431,7 +1498,7 @@ try {
     env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(noCheckPullRequest)},
     encoding: 'utf8',
   });
-  if (noCheckResult.error || noCheckResult.status !== 0 ||
+  if (noCheckResult.error || noCheckResult.status !== 0 || !noCheckResult.stderr.includes('warning: no required check') ||
       !fs.readFileSync(githubLogPath, 'utf8').includes(`--match-head-commit\n${expectedHead}\n`)) {
     fail(`merge-pr --check '' fixture must permit merging without a required check: ${noCheckResult.error ?? `exit ${noCheckResult.status}: ${noCheckResult.stdout.trim()} ${noCheckResult.stderr.trim()}`}`);
   }
@@ -1510,6 +1577,7 @@ try {
 
   const pushScript = path.join(githubScriptsDirectory, 'push.sh');
   fs.writeFileSync(gitLogPath, '');
+  fs.writeFileSync(gitEnvironmentLogPath, '');
   const pushResult = spawnSync('bash', [pushScript, githubWorktree, 'feature/test'], {
     cwd: githubWorktree,
     env: {...githubFixtureEnvironment, GH_TOKEN: '', GIT_LOG: gitLogPath},
@@ -1517,10 +1585,13 @@ try {
   });
   const gitLog = fs.readFileSync(gitLogPath, 'utf8');
   const expectedAuthorization = Buffer.from('x-access-token:ghs_fixture').toString('base64');
+  const gitEnvironmentLog = fs.readFileSync(gitEnvironmentLogPath, 'utf8');
   if (pushResult.error || pushResult.status !== 0 || !gitLog.includes('https://github.com/owner/repository.git') ||
-      !gitLog.includes(`http.https://github.com/.extraheader=AUTHORIZATION: basic ${expectedAuthorization}`) ||
-      !gitLog.includes('credential.helper=') || gitLog.includes('--no-verify')) {
-    fail(`push fixture must convert the SSH origin and pass the app extraheader without a credential helper: ${pushResult.error ?? `exit ${pushResult.status}: ${pushResult.stdout.trim()} ${pushResult.stderr.trim()} ${gitLog.trim()}`}`);
+      !gitEnvironmentLog.includes(`AUTHORIZATION: basic ${expectedAuthorization}`) ||
+      !gitEnvironmentLog.includes('GIT_CONFIG_KEY_1=http.https://github.com/.extraheader') ||
+      !gitEnvironmentLog.includes('GIT_CONFIG_KEY_0=credential.helper\n') || !gitEnvironmentLog.split('\n').includes('GIT_CONFIG_VALUE_0=') ||
+      gitLog.includes(expectedAuthorization) || gitLog.includes('extraheader') || gitLog.includes('--no-verify')) {
+    fail(`push fixture must convert the SSH origin and pass the app extraheader and an empty credential helper through the environment, not argv: ${pushResult.error ?? `exit ${pushResult.status}: ${pushResult.stdout.trim()} ${pushResult.stderr.trim()} ${gitLog.trim()}`}`);
   }
   fs.writeFileSync(gitLogPath, '');
   const noVerifyPushResult = spawnSync('bash', [pushScript, githubWorktree, '--no-verify'], {
