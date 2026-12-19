@@ -35,8 +35,8 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 - Use `scripts/push.sh` for branches, tags and remote branch deletions; set `AGENTS_PUSH_PATH` for extra hook tools.
 - Use `scripts/merge-pr.sh` to verify and squash-merge an approved PR.
 - Source `scripts/issue-tools.sh` for `set_parent`, `set_type` and `new_issue`.
-- Run `scripts/watch-prs.sh [--check <name>] <pr>...` to monitor PR state, checks, comments and reviews until all are closed.
-- Run `scripts/wait-for.sh npm <package> <version> [--registry <url>]` or `scripts/wait-for.sh run <workflow> <commit> [--timeout <minutes>]` to wait for a package or workflow; timeout defaults to 30 minutes.
+- Run `scripts/watch-prs.sh [--check <name>] <pr>...` to monitor PR state, checks, comments and reviews until all are closed; it stops if 10,000 event IDs are remembered in one run.
+- Run `scripts/wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]` or `scripts/wait-for.sh run <workflow> <commit> [--timeout <minutes>]` to wait for a package or workflow; timeout defaults to 30 minutes.
 
 # Working with a PR
 
