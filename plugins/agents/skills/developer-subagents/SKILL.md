@@ -21,7 +21,7 @@ fast first pass that needs three rounds loses.
    reasoning to a middle model (Antigravity, Gemini 4 Carbon at medium effort; Claude Sonnet). Quota-limited models:
    read their usage before and after each step and do not start a long step on a nearly spent limit. Claude developers
    share the lead's own Claude limits.
-3. opencode is a fallback. Its free models come and go: check `opencode models` first.
+3. opencode's free models come and go: check `opencode models` first.
 4. A second model as reviewer on a risky change.
 5. Keep a scoreboard of every step (date, step, tool, model and effort, rounds, minutes, quota, verdict) and re-measure
    on real work.
@@ -119,5 +119,6 @@ limits.
 
 - Watch every run with `scripts/watch-dev.sh <log>` and bound it with `scripts/hard-stop.sh <worktree> <HH:MM>`; how
   to stop each CLI is in the [lead method](references/lead-method.md). A stuck run: kill by PID, resume the session.
+- Watch every open PR too (lead method).
 - Run heavy or real checks yourself (browser suites, workflow runs, dispatches on CI) when the developer or the
   machine cannot.
