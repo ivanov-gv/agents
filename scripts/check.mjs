@@ -1242,6 +1242,309 @@ for (const script of shellScripts) {
   if (sh.status !== 0) fail(`${path.relative(root, script)}: shell syntax check failed`);
 }
 
+const githubScriptsDirectory = path.join(plugin, 'skills/contribute-cli/scripts');
+const githubScriptFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-github-script-fixtures-'));
+try {
+  const githubStubDirectory = path.join(githubScriptFixtureDirectory, 'bin');
+  const githubTemporaryDirectory = path.join(githubScriptFixtureDirectory, 'tmp');
+  const githubWorktree = path.join(githubScriptFixtureDirectory, 'worktree');
+  const githubLogPath = path.join(githubScriptFixtureDirectory, 'gh.log');
+  const issueLogPath = path.join(githubScriptFixtureDirectory, 'issue.log');
+  const gitLogPath = path.join(githubScriptFixtureDirectory, 'git.log');
+  const sleepLogPath = path.join(githubScriptFixtureDirectory, 'sleep.log');
+  fs.mkdirSync(githubStubDirectory);
+  fs.mkdirSync(githubTemporaryDirectory);
+  fs.mkdirSync(githubWorktree);
+
+  const ghStubPath = path.join(githubStubDirectory, 'gh');
+  fs.writeFileSync(ghStubPath, [
+    '#!/bin/sh',
+    'set -eu',
+    'case "$1:$2" in',
+    '  pr:view)',
+    '    if [ -n "${GH_VIEW_COUNT_FILE:-}" ]; then',
+    '      viewCount=0',
+    '      if [ -f "$GH_VIEW_COUNT_FILE" ]; then read -r viewCount < "$GH_VIEW_COUNT_FILE"; fi',
+    '      viewCount=$((viewCount + 1))',
+    '      printf \'%s\\n\' "$viewCount" > "$GH_VIEW_COUNT_FILE"',
+    '      if [ "$viewCount" -eq 1 ]; then printf \'%s\\n\' "$MERGE_PR_DATA_FIRST"; else printf \'%s\\n\' "$MERGE_PR_DATA"; fi',
+    '    else printf \'%s\\n\' "$MERGE_PR_DATA"; fi',
+    '    ;;',
+    '  pr:merge) printf \'%s\\n\' "$@" >> "$GH_LOG" ;;',
+    '  api:user) printf \'app-bot[bot]\\n\' ;;',
+    '  api:graphql)',
+    '    case "$*" in',
+    '      *viewer*) printf \'app-bot[bot]\\n\' ;;',
+    '      *)',
+    '        printf \'%s\\n\' "$@" >> "$ISSUE_LOG"',
+    '        case "$*" in',
+    '          *child:issue*) printf \'{"data":{"repository":{"parent":{"databaseId":101},"child":{"databaseId":202,"parent":{"number":3}}}}}\\n\' ;;',
+    '          *issueTypes*) printf \'{"data":{"repository":{"issue":{"id":"I_issue"},"issueTypes":{"nodes":[{"id":"T_task","name":"Task"}]}}}}\\n\' ;;',
+    '          *updateIssueIssueType*) printf \'{"data":{}}\\n\' ;;',
+    '          *) printf \'unexpected issue GraphQL query: %s\\n\' "$*" >&2; exit 64 ;;',
+    '        esac',
+    '        ;;',
+    '    esac',
+    '    ;;',
+    '  api:-X) printf \'%s\\n\' "$@" >> "$ISSUE_LOG" ;;',
+    '  api:repos/*) printf \'%s\\n\' "$@" >> "$ISSUE_LOG"; printf \'1\\n\' ;;',
+    '  issue:create) printf \'%s\\n\' "$@" >> "$ISSUE_LOG"; printf \'https://github.com/owner/repository/issues/45\\n\' ;;',
+    '  *) printf \'unexpected gh command: %s\\n\' "$*" >&2; exit 64 ;;',
+    'esac',
+  ].join('\n') + '\n');
+  fs.chmodSync(ghStubPath, 0o755);
+  const contributeStubPath = path.join(githubStubDirectory, 'contribute');
+  fs.writeFileSync(contributeStubPath, [
+    '#!/bin/sh',
+    'set -eu',
+    '[ "$#" -eq 1 ] && [ "$1" = token ] || exit 64',
+    'printf \'%s\\n\' "${CONTRIBUTE_TOKEN:-ghs_fixture}"',
+  ].join('\n') + '\n');
+  fs.chmodSync(contributeStubPath, 0o755);
+  const gitStubPath = path.join(githubStubDirectory, 'git');
+  fs.writeFileSync(gitStubPath, [
+    '#!/bin/sh',
+    'set -eu',
+    'printf \'%s\\n\' "$@" >> "$GIT_LOG"',
+    'if { [ "$1" = remote ] && [ "$2" = get-url ]; } || { [ "$1" = -C ] && [ "$3" = remote ]; }; then',
+    '  printf \'git@github.com:owner/repository.git\\n\'',
+    'fi',
+  ].join('\n') + '\n');
+  fs.chmodSync(gitStubPath, 0o755);
+  const sleepStubPath = path.join(githubStubDirectory, 'sleep');
+  fs.writeFileSync(sleepStubPath, [
+    '#!/bin/sh',
+    'set -eu',
+    '[ "$#" -eq 1 ] && [ "$1" = 60 ] || exit 64',
+    'printf \'%s\\n\' "$1" >> "$SLEEP_LOG"',
+  ].join('\n') + '\n');
+  fs.chmodSync(sleepStubPath, 0o755);
+
+  const githubFixtureEnvironment = {
+    ...process.env,
+    PATH: `${githubStubDirectory}${path.delimiter}${process.env.PATH}`,
+    REPO: 'owner/repository',
+    TMPDIR: githubTemporaryDirectory,
+    GH_LOG: githubLogPath,
+    ISSUE_LOG: issueLogPath,
+    GIT_LOG: gitLogPath,
+    SLEEP_LOG: sleepLogPath,
+  };
+  const ghAppScript = path.join(githubScriptsDirectory, 'gh-app.sh');
+  const ghAppResult = spawnSync('bash', ['-c', [
+    'set +e; set +u; set +o pipefail; before=$-; . "$1" || exit; after=$-;',
+    '[ "$before" = "$after" ] && [ "$GH_TOKEN" = ghs_fixture ] && [ "$REPO" = owner/repository ]',
+  ].join(' '), 'fixture', ghAppScript], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, REPO: '', GIT_LOG: gitLogPath},
+    encoding: 'utf8',
+  });
+  if (ghAppResult.error || ghAppResult.status !== 0) {
+    fail(`gh-app fixture must export the app token and origin repository without changing caller shell options: ${ghAppResult.error ?? `exit ${ghAppResult.status}: ${ghAppResult.stdout.trim()} ${ghAppResult.stderr.trim()}`}`);
+  }
+  const invalidTokenResult = spawnSync('bash', ['-c', '. "$1"', 'fixture', ghAppScript], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, CONTRIBUTE_TOKEN: 'ghp_not-an-app-token'},
+    encoding: 'utf8',
+  });
+  if (invalidTokenResult.error || invalidTokenResult.status === 0 || !invalidTokenResult.stderr.includes('app token')) {
+    fail(`gh-app fixture must refuse a token that does not start with ghs_: ${invalidTokenResult.error ?? `exit ${invalidTokenResult.status}: ${invalidTokenResult.stdout.trim()} ${invalidTokenResult.stderr.trim()}`}`);
+  }
+
+  const mergeScript = path.join(githubScriptsDirectory, 'merge-pr.sh');
+  const expectedHead = '0123456789abcdef0123456789abcdef01234567';
+  const approvedReview = {author: {login: 'owner'}, state: 'APPROVED', submittedAt: '2026-01-01T10:00:00Z'};
+  const successfulCheck = {name: 'CI gate', status: 'COMPLETED', conclusion: 'SUCCESS'};
+  const basePullRequest = {
+    headRefOid: expectedHead,
+    author: {login: 'app-bot[bot]'},
+    baseRefName: 'feature/work',
+    reviews: [approvedReview],
+    statusCheckRollup: [successfulCheck],
+  };
+  const mergeRefusalFixtures = [
+    {name: 'head moved', pullRequest: {...basePullRequest, headRefOid: 'fedcba9876543210fedcba9876543210fedcba98'}, reason: 'head moved'},
+    {name: 'wrong author', pullRequest: {...basePullRequest, author: {login: 'someone-else'}}, reason: 'PR author does not match app'},
+    {name: 'not approved', pullRequest: {...basePullRequest, reviews: [{...approvedReview, state: 'COMMENTED'}]}, reason: 'owner has not approved'},
+    {name: 'approval followed by changes requested', pullRequest: {...basePullRequest, reviews: [approvedReview, {author: {login: 'reviewer'}, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T11:00:00Z'}]}, reason: 'changes requested after approval'},
+    {name: 'check failed', pullRequest: {...basePullRequest, statusCheckRollup: [{...successfulCheck, conclusion: 'FAILURE'}]}, reason: 'required check CI gate did not pass'},
+    {name: 'base prefix mismatch', pullRequest: basePullRequest, args: ['--base-prefix', 'main'], reason: 'base branch does not match prefix'},
+  ];
+  for (const fixture of mergeRefusalFixtures) {
+    fs.writeFileSync(githubLogPath, '');
+    const result = spawnSync('bash', [mergeScript, '43', expectedHead, ...(fixture.args ?? [])], {
+      cwd: githubWorktree,
+      env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(fixture.pullRequest)},
+      encoding: 'utf8',
+    });
+    if (result.error || result.status === 0 || result.stdout !== '' || result.stderr.trim() !== fixture.reason) {
+      fail(`merge-pr fixture "${fixture.name}" must refuse with only "${fixture.reason}": ${result.error ?? `exit ${result.status}: ${result.stdout.trim()} ${result.stderr.trim()}`}`);
+    }
+    if (fs.readFileSync(githubLogPath, 'utf8') !== '') fail(`merge-pr fixture "${fixture.name}" must not call gh pr merge`);
+  }
+  fs.writeFileSync(githubLogPath, '');
+  const invalidPullRequestResult = spawnSync('bash', [mergeScript, 'not-a-number', expectedHead], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  if (invalidPullRequestResult.error || invalidPullRequestResult.status === 0 ||
+      invalidPullRequestResult.stdout !== '' || invalidPullRequestResult.stderr.trim() !== 'PR number must be a positive integer' ||
+      fs.readFileSync(githubLogPath, 'utf8') !== '') {
+    fail(`merge-pr fixture must reject an invalid PR ID before merging: ${invalidPullRequestResult.error ?? `exit ${invalidPullRequestResult.status}: ${invalidPullRequestResult.stdout.trim()} ${invalidPullRequestResult.stderr.trim()}`}`);
+  }
+  fs.writeFileSync(githubLogPath, '');
+  const mergeSuccessResult = spawnSync('bash', [mergeScript, '43', expectedHead], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(basePullRequest)},
+    encoding: 'utf8',
+  });
+  const mergeLog = fs.readFileSync(githubLogPath, 'utf8');
+  if (mergeSuccessResult.error || mergeSuccessResult.status !== 0 || mergeSuccessResult.stderr !== '' ||
+      !mergeLog.includes('pr\nmerge\n43\n') || !mergeLog.includes('--squash\n') ||
+      !mergeLog.includes(`--match-head-commit\n${expectedHead}\n`)) {
+    fail(`merge-pr success fixture must squash-merge with the matched head SHA: ${mergeSuccessResult.error ?? `exit ${mergeSuccessResult.status}: ${mergeSuccessResult.stdout.trim()} ${mergeSuccessResult.stderr.trim()} ${mergeLog.trim()}`}`);
+  }
+
+  const pendingPullRequest = {...basePullRequest, statusCheckRollup: [{name: 'CI gate', status: 'IN_PROGRESS'}]};
+  fs.writeFileSync(githubLogPath, '');
+  fs.writeFileSync(sleepLogPath, '');
+  const waitResult = spawnSync('bash', [mergeScript, '43', expectedHead, '--wait'], {
+    cwd: githubWorktree,
+    env: {
+      ...githubFixtureEnvironment,
+      GH_VIEW_COUNT_FILE: path.join(githubScriptFixtureDirectory, 'view-count'),
+      MERGE_PR_DATA_FIRST: JSON.stringify(pendingPullRequest),
+      MERGE_PR_DATA: JSON.stringify(basePullRequest),
+    },
+    encoding: 'utf8',
+  });
+  if (waitResult.error || waitResult.status !== 0 || fs.readFileSync(sleepLogPath, 'utf8') !== '60\n' ||
+      !fs.readFileSync(githubLogPath, 'utf8').includes(`--match-head-commit\n${expectedHead}\n`)) {
+    fail(`merge-pr --wait fixture must poll after 60 seconds and merge once the check passes: ${waitResult.error ?? `exit ${waitResult.status}: ${waitResult.stdout.trim()} ${waitResult.stderr.trim()}`}`);
+  }
+
+  fs.writeFileSync(githubLogPath, '');
+  const noCheckPullRequest = {...basePullRequest, statusCheckRollup: [{...successfulCheck, conclusion: 'FAILURE'}]};
+  const noCheckResult = spawnSync('bash', [mergeScript, '43', expectedHead, '--check', ''], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, MERGE_PR_DATA: JSON.stringify(noCheckPullRequest)},
+    encoding: 'utf8',
+  });
+  if (noCheckResult.error || noCheckResult.status !== 0 ||
+      !fs.readFileSync(githubLogPath, 'utf8').includes(`--match-head-commit\n${expectedHead}\n`)) {
+    fail(`merge-pr --check '' fixture must permit merging without a required check: ${noCheckResult.error ?? `exit ${noCheckResult.status}: ${noCheckResult.stdout.trim()} ${noCheckResult.stderr.trim()}`}`);
+  }
+
+  const issueToolsScript = path.join(githubScriptsDirectory, 'issue-tools.sh');
+  const issueBodyPath = path.join(githubScriptFixtureDirectory, 'issue-body.md');
+  fs.writeFileSync(issueBodyPath, 'Issue body\n');
+  fs.writeFileSync(issueLogPath, '');
+  const setParentResult = spawnSync('bash', ['-c', '. "$1"; set_parent 1 2', 'fixture', issueToolsScript], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  const setParentLog = fs.readFileSync(issueLogPath, 'utf8');
+  if (setParentResult.error || setParentResult.status !== 0 ||
+      !setParentLog.includes('DELETE\nrepos/owner/repository/issues/3/sub_issue') ||
+      !setParentLog.includes('sub_issue_id=202')) {
+    fail(`issue-tools set_parent fixture must move the child from its previous parent: ${setParentResult.error ?? `exit ${setParentResult.status}: ${setParentResult.stdout.trim()} ${setParentResult.stderr.trim()} ${setParentLog.trim()}`}`);
+  }
+
+  fs.writeFileSync(issueLogPath, '');
+  const existingParentResult = spawnSync('bash', ['-c', '. "$1"; set_parent 3 2', 'fixture', issueToolsScript], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  const existingParentLog = fs.readFileSync(issueLogPath, 'utf8');
+  if (existingParentResult.error || existingParentResult.status !== 0 ||
+      existingParentLog.includes('sub_issues') || existingParentLog.includes('DELETE\n')) {
+    fail(`issue-tools set_parent fixture must leave an existing relationship unchanged: ${existingParentResult.error ?? `exit ${existingParentResult.status}: ${existingParentResult.stdout.trim()} ${existingParentResult.stderr.trim()} ${existingParentLog.trim()}`}`);
+  }
+
+  fs.writeFileSync(issueLogPath, '');
+  const setTypeResult = spawnSync('bash', ['-c', '. "$1"; set_type 2 Task', 'fixture', issueToolsScript], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  if (setTypeResult.error || setTypeResult.status !== 0 ||
+      !fs.readFileSync(issueLogPath, 'utf8').includes('updateIssueIssueType')) {
+    fail(`issue-tools set_type fixture must update the issue type by name: ${setTypeResult.error ?? `exit ${setTypeResult.status}: ${setTypeResult.stdout.trim()} ${setTypeResult.stderr.trim()}`}`);
+  }
+
+  fs.writeFileSync(issueLogPath, '');
+  const newIssueResult = spawnSync('bash', ['-c', '. "$1"; new_issue - Task bug title "$2"', 'fixture', issueToolsScript, issueBodyPath], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  const newIssueLog = fs.readFileSync(issueLogPath, 'utf8');
+  if (newIssueResult.error || newIssueResult.status !== 0 || newIssueResult.stdout !== '45\n' ||
+      !newIssueLog.includes('--body-file') || !newIssueLog.includes('updateIssueIssueType')) {
+    fail(`issue-tools new_issue fixture must create, type and print the issue number: ${newIssueResult.error ?? `exit ${newIssueResult.status}: ${newIssueResult.stdout.trim()} ${newIssueResult.stderr.trim()} ${newIssueLog.trim()}`}`);
+  }
+
+  fs.writeFileSync(issueLogPath, '');
+  const invalidIssueIdResult = spawnSync('bash', ['-c', '. "$1"; set_parent bad 2', 'fixture', issueToolsScript], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  if (invalidIssueIdResult.error || invalidIssueIdResult.status === 0 ||
+      invalidIssueIdResult.stderr.trim() !== 'usage: set_parent <parent-number> <child-number>' ||
+      fs.readFileSync(issueLogPath, 'utf8') !== '') {
+    fail(`issue-tools set_parent fixture must reject an invalid issue ID before a GitHub request: ${invalidIssueIdResult.error ?? `exit ${invalidIssueIdResult.status}: ${invalidIssueIdResult.stdout.trim()} ${invalidIssueIdResult.stderr.trim()}`}`);
+  }
+  const missingChildIdResult = spawnSync('bash', ['-c', '. "$1"; set_parent 1', 'fixture', issueToolsScript], {
+    cwd: githubWorktree,
+    env: githubFixtureEnvironment,
+    encoding: 'utf8',
+  });
+  if (missingChildIdResult.error || missingChildIdResult.status === 0 ||
+      missingChildIdResult.stderr.trim() !== 'usage: set_parent <parent-number> <child-number>') {
+    fail(`issue-tools set_parent fixture must report a missing child ID: ${missingChildIdResult.error ?? `exit ${missingChildIdResult.status}: ${missingChildIdResult.stdout.trim()} ${missingChildIdResult.stderr.trim()}`}`);
+  }
+
+  const pushScript = path.join(githubScriptsDirectory, 'push.sh');
+  fs.writeFileSync(gitLogPath, '');
+  const pushResult = spawnSync('bash', [pushScript, githubWorktree, 'feature/test'], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, GH_TOKEN: '', GIT_LOG: gitLogPath},
+    encoding: 'utf8',
+  });
+  const gitLog = fs.readFileSync(gitLogPath, 'utf8');
+  const expectedAuthorization = Buffer.from('x-access-token:ghs_fixture').toString('base64');
+  if (pushResult.error || pushResult.status !== 0 || !gitLog.includes('https://github.com/owner/repository.git') ||
+      !gitLog.includes(`http.https://github.com/.extraheader=AUTHORIZATION: basic ${expectedAuthorization}`) ||
+      !gitLog.includes('credential.helper=') || gitLog.includes('--no-verify')) {
+    fail(`push fixture must convert the SSH origin and pass the app extraheader without a credential helper: ${pushResult.error ?? `exit ${pushResult.status}: ${pushResult.stdout.trim()} ${pushResult.stderr.trim()} ${gitLog.trim()}`}`);
+  }
+  fs.writeFileSync(gitLogPath, '');
+  const noVerifyPushResult = spawnSync('bash', [pushScript, githubWorktree, '--no-verify'], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, GH_TOKEN: '', GIT_LOG: gitLogPath},
+    encoding: 'utf8',
+  });
+  if (noVerifyPushResult.error || noVerifyPushResult.status === 0 ||
+      !noVerifyPushResult.stderr.includes('--no-verify') || fs.readFileSync(gitLogPath, 'utf8') !== '') {
+    fail(`push fixture must reject --no-verify before invoking git: ${noVerifyPushResult.error ?? `exit ${noVerifyPushResult.status}: ${noVerifyPushResult.stdout.trim()} ${noVerifyPushResult.stderr.trim()}`}`);
+  }
+  const missingPushArgumentsResult = spawnSync('bash', [pushScript], {
+    cwd: githubWorktree,
+    env: {...githubFixtureEnvironment, GH_TOKEN: '', GIT_LOG: gitLogPath},
+    encoding: 'utf8',
+  });
+  if (missingPushArgumentsResult.error || missingPushArgumentsResult.status === 0 ||
+      !missingPushArgumentsResult.stderr.startsWith('usage: push.sh ') || fs.readFileSync(gitLogPath, 'utf8') !== '') {
+    fail(`push fixture must report missing arguments without calling git: ${missingPushArgumentsResult.error ?? `exit ${missingPushArgumentsResult.status}: ${missingPushArgumentsResult.stdout.trim()} ${missingPushArgumentsResult.stderr.trim()}`}`);
+  }
+} finally {
+  fs.rmSync(githubScriptFixtureDirectory, {recursive: true, force: true});
+}
+
 const doctorScript = path.join(plugin, 'skills/project-setup/scripts/doctor.sh');
 const doctorFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-doctor-fixtures-'));
 try {

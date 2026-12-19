@@ -23,6 +23,17 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 - **GH-2** Run writes in a script with `set -euo pipefail`, and check every issue, PR or comment ID before using it. A
   `set -e` typed in an interactive shell does not protect the next command.
 - **GH-3** Find new replies by GitHub's own UTC timestamps (`created_at`), never by the local clock.
+- **GH-4** Route every Git push to GitHub through `scripts/push.sh`, including tags and branch deletions; plain `git push`
+  can fall back to the owner's credential helper. Never use `--no-verify`.
+- **GH-5** Route every PR merge through `scripts/merge-pr.sh`; it checks the head, app author, owner review and required
+  check before squash-merging.
+
+## Scripts
+
+- Source `scripts/gh-app.sh` for the validated app token and `REPO`.
+- Use `scripts/push.sh` for branches, tags and remote branch deletions; set `AGENTS_PUSH_PATH` for extra hook tools.
+- Use `scripts/merge-pr.sh` to verify and squash-merge an approved PR.
+- Source `scripts/issue-tools.sh` for `set_parent`, `set_type` and `new_issue`.
 
 # Working with a PR
 
@@ -44,7 +55,7 @@ You are working with GitHub repositories using `contribute` CLI.
 2. Write code, run tests (`make test`), lint (`make lint`)
 3. Review your changes. Also, make sure everything meets the guidelines and skills you have.
 4. Commit: `git commit -m "Fix #<number>: <description>"`
-5. Push: `git push -u origin <branch>`
+5. Push: `scripts/push.sh . <branch>`
 
 ### 3. Create a PR
 
@@ -98,7 +109,7 @@ before making changes.
 ### 4. Push and notify
 
 ```bash  
-git push
+scripts/push.sh . <branch>
 contribute comment "All feedback addressed, PTAL. cc @ivanov-gv" --pr <N>
 ```  
 
@@ -119,7 +130,7 @@ If the latest review is APPROVED, the cycle is complete. Otherwise, go to 1. Rea
 
 ### 7. Merge after approval
 
-If approved, ci checks are green - merge it. Always use squash.
+If approved and the required check passed, run `scripts/merge-pr.sh <N> <head-sha> [--wait]` to squash-merge.
 
 ## Commands
 
