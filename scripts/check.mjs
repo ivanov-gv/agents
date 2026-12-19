@@ -2499,22 +2499,31 @@ elif [[ "$1" == pr && "$2" == checks ]]; then
     exit 1
   fi
   printf 'none\\t\\n'
+elif [[ "$1" == api && "$2" == graphql ]]; then
+  printf '%s\\n' 'fixture-app[bot]'
 elif [[ "$1" == api ]]; then
-  endpoint=$3
+  endpoint=$2
+  [[ "$endpoint" == --paginate ]] && endpoint=$3
   if [[ "$endpoint" == */issues/*/comments\?since=* ]]; then
     countFile="$WATCH_FIXTURE_STATE/comment-count"
     count=0
     [[ -f "$countFile" ]] && read -r count < "$countFile"
     count=$((count + 1))
     printf '%s\\n' "$count" > "$countFile"
-    if (( count == 1 )); then printf '%s\\n' 'PR #43 comment by reviewer: First line'; fi
-  elif [[ "$endpoint" == */pulls/*/reviews ]]; then
+    if (( count == 1 )); then
+      printf '100\\tPR #43 comment by reviewer: Existing comment\\n'
+    else
+      printf '100\\tPR #43 comment by reviewer: Existing comment\\n'
+      printf '101\\tPR #43 comment by reviewer: First line\\n'
+    fi
+  elif [[ "$endpoint" == */pulls/*/reviews\\?per_page=100 ]]; then
     countFile="$WATCH_FIXTURE_STATE/review-count"
     count=0
     [[ -f "$countFile" ]] && read -r count < "$countFile"
     count=$((count + 1))
     printf '%s\\n' "$count" > "$countFile"
-    if (( count == 1 )); then printf '%s\\n' 'PR #43 review APPROVED by owner: Approved'; fi
+    printf '200\\tPR #43 review APPROVED by owner: Existing review\\n'
+    if (( count >= 2 )); then printf '201\\tPR #43 review APPROVED by owner: Approved\\n'; fi
   fi
 elif [[ "$1" == run && "$2" == list ]]; then
   case "$WAIT_FIXTURE_RUN" in
@@ -2587,6 +2596,11 @@ try {
   }
 } finally {
   fs.rmSync(contributeCliFixtureDirectory, {recursive: true, force: true});
+}
+
+const contributeCliResult = spawnSync(process.execPath, [path.join(root, 'scripts/check-contribute-cli.mjs')], {encoding: 'utf8'});
+if (contributeCliResult.error || contributeCliResult.status !== 0) {
+  fail(`scripts/check-contribute-cli.mjs: ${contributeCliResult.error ?? `exit ${contributeCliResult.status}: ${contributeCliResult.stdout.trim()} ${contributeCliResult.stderr.trim()}`}`);
 }
 
 if (problems.length) {
