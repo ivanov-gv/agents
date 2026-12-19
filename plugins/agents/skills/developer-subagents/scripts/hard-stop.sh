@@ -35,6 +35,8 @@ else
   worktree=$1
   deadline_text=$2
 fi
+runner_started=false
+if [ "${AGENTS_RUNNER_HARD_STOP:-}" = 1 ]; then runner_started=true; fi
 
 if ! command -v pgrep >/dev/null 2>&1; then
   printf 'hard-stop: pgrep missing\n' >&2
@@ -166,12 +168,15 @@ base=$(git rev-parse HEAD) || exit 1
 wait_interval 30 || exit $?
 developer_has_exited=false
 while :; do
-  if [ "$(date +%s)" -ge "$deadline" ] || [ "$(git rev-parse HEAD)" != "$base" ]; then break; fi
+  if [ "$(date +%s)" -ge "$deadline" ]; then break; fi
+  if [ "$runner_started" != true ] && [ "$(git rev-parse HEAD)" != "$base" ]; then break; fi
   if ! current_developer_pids=$(developer_pids); then exit 2; fi
   if [ -z "$current_developer_pids" ]; then developer_has_exited=true; break; fi
   wait_interval 15 || exit $?
 done
-if [ "$(git rev-parse HEAD)" != "$base" ]; then
+head_changed=false
+if [ "$(git rev-parse HEAD)" != "$base" ]; then head_changed=true; fi
+if [ "$head_changed" = true ] && { [ "$runner_started" != true ] || [ "$developer_has_exited" = true ]; }; then
   echo "committed: $(git log --oneline -1)"
 elif [ "$developer_has_exited" = true ]; then
   echo 'developer exited without commit'

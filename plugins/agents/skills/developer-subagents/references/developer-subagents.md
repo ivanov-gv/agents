@@ -70,20 +70,20 @@ yourself.
 
 ## Runner lifecycle and commit messages
 
-Each developer runner starts `hard-stop.sh` for its worktree and stops/reaps it on exit. `RUN_LIMIT_MINUTES` sets its
-deadline in minutes (default `60`; `0` disables it); invalid values stop the run before the CLI starts. The watchdog can
-still be run manually for processes that the developer runners did not start.
+Each runner starts `hard-stop.sh` for its worktree and stops/reaps it on exit. Runner-started watchdogs wait until the
+deadline or developer exit, even after a commit; manual invocations retain their stop-on-commit behavior.
+`RUN_LIMIT_MINUTES` sets the deadline in minutes (default `60`; `0` disables it); invalid values stop the run before the
+CLI starts. If GNU `date -d` is unavailable, the runner warns and continues without a watchdog.
 
 If `COMMIT_MESSAGE_FILE` is set, a relative path resolves from the runner's launch directory; the runner requires a
-readable file and records `HEAD` before the CLI starts. After the run it checks each new commit's subject and trailers
-against that file, warning once per mismatch as
+readable file and records `HEAD` before the CLI starts. After the run it checks each new commit's subject and full body
+(with blank lines normalized) against that file, warning once per mismatch as
 `COMMIT-MESSAGE: <hash>: <difference>`. `FIX_COMMIT_MESSAGE=1` amends the message to the file's full text only when
 exactly one new commit exists and there are no staged changes, keeping the run's author and committer identity. With
 staged changes it warns and leaves the commit and index untouched. Older commits are outside the range.
 
-Antigravity's headless `--settings` allows `command(git)` and the project check `node scripts/check.mjs` for that
-session only. The existing auto permission mode and `--sandbox` remain enabled, so the grant is not persisted and the
-worktree remains the sandbox boundary.
+Headless agy runs are edit-only; the lead commits. Git fails inside agy's sandbox on this machine, and granting
+`command(git)` would also allow push, so the runner does not grant Git permissions.
 
 ## Incidents behind the rules
 

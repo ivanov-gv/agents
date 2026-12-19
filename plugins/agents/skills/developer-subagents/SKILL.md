@@ -35,14 +35,14 @@ reach the developer whether or not it loads skills. Runners commit as `AGENTS_AU
   often `~/.opencode/bin/opencode`). Review round: `opencode run --auto --session <id> --model <model> "<notes>"`,
   with the ID from `opencode session list` in the worktree.
 - Antigravity: `MODEL=gemini-4-carbon-<effort> scripts/run-agy.sh <worktree> <log-name> "<task>"`; review round with
-  `RESUME=<conversation id>`. The rules go in a git-excluded GEMINI.md, which its subagents load too.
+  `RESUME=<conversation id>`. Rules go in an excluded GEMINI.md; headless agy is edit-only, and the lead commits.
 - Claude Code: `MODEL=<model> scripts/run-claude.sh [--resume] <worktree> <log-name> "<task>"`, any `claude --model`
   value (default `claude-sonnet-5-5`). Never start a Claude developer with the Agent tool: it runs in the lead's
   directory, not the worktree.
 - Junie: `scripts/run-junie.sh [--resume] <worktree> <log-name> "<task>"`; for a review round say "one new commit on
   top; do not amend". Resume takes the worktree's newest indexed session; it requires `jq`.
-- `COMMIT_MESSAGE_FILE` checks new commit subjects/trailers.
-- Built-in watchdog: `hard-stop.sh` (default 60m; `RUN_LIMIT_MINUTES=0` disables).
+- `COMMIT_MESSAGE_FILE` checks new commit messages.
+- Runner watchdog: `hard-stop.sh` stops at the deadline or developer exit.
 - One worktree per task. Parallel runs share local CPU and memory through the checks they run.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
   never a shell `timeout` (it kills the run).
@@ -58,8 +58,7 @@ limits.
   failing tests from your own run) and one fast check command. The developer never runs the full suite; you run it
   once before the PR.
 - One commit per step. Review it as soon as it lands, before the next step starts.
-- Runner watchdogs stop runs at 60 minutes: review and resume with a narrower brief. No commit after an hour means the
-  step was too big.
+- At the deadline, review and resume with a smaller brief.
 - When a developer stops mid-step (quota, crash), commit or stash its work, then re-split what is left. Handing "the
   rest" to the next developer as one step repeats the mistake.
 
@@ -115,8 +114,7 @@ limits.
 
 ## Keep runs healthy
 
-- Watch with `scripts/watch-dev.sh <log>`; see the [lead method](references/lead-method.md) for stopping CLIs. For a
-  stuck run, kill by PID and resume.
+- Watch with `scripts/watch-dev.sh <log>`; see the [lead method](references/lead-method.md) for shutdown.
 - Watch every open PR too (lead method).
 - Run heavy or real checks yourself (browser suites, workflow runs, dispatches on CI) when the developer or the
   machine cannot.

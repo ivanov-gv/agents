@@ -645,10 +645,12 @@ try {
   const worktree = path.join(runnerFixtureDirectory, 'worktree');
   const outsideGit = path.join(runnerFixtureDirectory, 'outside-git');
   const binDirectory = path.join(runnerFixtureDirectory, 'bin');
+  const dateStubDirectory = path.join(runnerFixtureDirectory, 'date-stub-bin');
   const homeDirectory = path.join(runnerFixtureDirectory, 'home');
   fs.mkdirSync(worktree);
   fs.mkdirSync(outsideGit);
   fs.mkdirSync(binDirectory);
+  fs.mkdirSync(dateStubDirectory);
   fs.mkdirSync(homeDirectory);
   const gitInit = spawnSync('git', ['init', '--quiet', worktree], {encoding: 'utf8'});
   if (gitInit.error || gitInit.status !== 0) {
@@ -668,7 +670,7 @@ if (executable === 'junie') task = args[args.indexOf('--task') + 1] ?? '';
 if (executable === 'claude' || executable === 'opencode') task = args[args.length - 1] ?? '';
 if (executable === 'agy') task = args[1] ?? '';
 if (executable === 'agy' && args[0] === 'usage') {
-  process.stdout.write('Gemini usage: fixture\\n');
+  process.stdout.write('Gemini usage: fixture\\nAdditional usage pool: fixture\\n');
   process.exit(0);
 }
 
@@ -687,7 +689,8 @@ if (hardStopPid) {
   try { process.kill(hardStopPid, 0); hardStopAlive = true; } catch {}
 }
 const hardStopChildResult = hardStopPid ? spawnSync('ps', ['-o', 'pid=', '--ppid', String(hardStopPid)], {encoding: 'utf8'}) : undefined;
-const hardStopChildren = (hardStopChildResult?.stdout ?? '').split(String.fromCharCode(10)).map(line => Number(line.trim())).filter(pid => Number.isInteger(pid) && pid > 0);
+const hardStopChildLines = (hardStopChildResult?.stdout ?? '').split(String.fromCharCode(10));
+const hardStopChildren = hardStopChildLines.map(line => Number(line.trim())).filter(pid => Number.isInteger(pid) && pid > 0);
 const settingsIndex = args.indexOf('--settings');
 const rulesOption = executable === 'junie' ? '--ide-guidelines' : '--append-system-prompt-file';
 if (executable === 'junie' || executable === 'claude') {
@@ -704,7 +707,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid, hardStopPid, hardStopAlive, hardStopChildren, settings: settingsIndex < 0 ? '' : args[settingsIndex + 1]}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid, hardStopPid, hardStopAlive, hardStopChildren, settingsOptionPresent: settingsIndex >= 0}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -737,7 +740,7 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         AGENTS_LOG_DIR: 'logs',
         HOME: homeDirectory,
         OPENCODE: path.join(binDirectory, 'opencode'),
-        PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+        PATH: `${options.dateStub ? `${dateStubDirectory}${path.delimiter}` : ''}${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
         RULE_PATHS: options.rulePaths ?? '',
         RUNNER_CAPTURE: capturePath,
         ...(options.runLimitMinutes === undefined ? {} : {RUN_LIMIT_MINUTES: String(options.runLimitMinutes)}),
@@ -802,13 +805,10 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }
-        if (runner.name === 'agy') {
-          let settings;
-          try { settings = JSON.parse(run.capture.settings); } catch {}
-          if (!settings?.permissions?.allow?.includes('command(git)') ||
-              !settings.permissions.allow.includes('command(regex:node scripts/check\\.mjs)')) {
-            fail('runner fixture "agy" must use session-scoped permissions to allow Git and the project check command');
-          }
+        if (runner.name === 'agy' && (run.capture.settingsOptionPresent ||
+            !run.result.stdout.includes('before: Additional usage pool: fixture') ||
+            !run.result.stdout.includes('after: Additional usage pool: fixture'))) {
+          fail('runner fixture "agy" must not add headless command permissions and must print every usage line before and after');
         }
       }
       if (developerRunMarkerPath && fs.existsSync(developerRunMarkerPath)) {
@@ -859,6 +859,16 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
     const invalidHardStopRun = runRunner(runnerFixtures[0], 'hard-stop-invalid', '', worktree, 0, {runLimitMinutes: 'invalid'});
     if (invalidHardStopRun.result.error || invalidHardStopRun.result.status === 0 || invalidHardStopRun.capture) {
       fail('runner fixture must reject an invalid RUN_LIMIT_MINUTES before invoking its CLI');
+    }
+
+    const dateStubPath = path.join(dateStubDirectory, 'date');
+    fs.writeFileSync(dateStubPath, '#!/bin/sh\nif [ "$1" = -d ]; then printf "date -d unsupported\\n" >&2; exit 1; fi\nexec /usr/bin/date "$@"\n');
+    fs.chmodSync(dateStubPath, 0o755);
+    const dateFailureRun = runRunner(runnerFixtures[0], 'hard-stop-date-unavailable', '', worktree, 0, {dateStub: true});
+    const watchdogWarnings = dateFailureRun.result.stderr.split('\n').filter(line => /warning/i.test(line) && /watchdog/i.test(line));
+    if (dateFailureRun.result.error || dateFailureRun.result.status !== 0 || !dateFailureRun.capture ||
+        dateFailureRun.capture.hardStopPid || watchdogWarnings.length !== 1 || !watchdogWarnings[0].includes('without watchdog')) {
+      fail(`runner fixture must warn once and continue without a watchdog when date -d is unavailable: ${dateFailureRun.result.error ?? `exit ${dateFailureRun.result.status}: ${dateFailureRun.result.stderr.trim()}`}`);
     }
 
     const defaultAuthorEnvPath = path.join(homeDirectory, '.agents/author.env');
@@ -953,6 +963,118 @@ case "$sleep_state" in ''|Z*) child_pid=;; *) echo "hard-stop.sh left sleep PID 
     if (hardStopLifecycleRun.error || hardStopLifecycleRun.status !== 0) {
       fail(`hard-stop.sh must stop and reap its sleep process on SIGTERM: ${hardStopLifecycleRun.error ?? hardStopLifecycleRun.stderr.trim()}`);
     }
+
+    const junieDirectory = path.join(worktree, 'junie-app/bin');
+    const hardStopFixtureBinDirectory = path.join(runnerFixtureDirectory, 'hard-stop-bin');
+    fs.mkdirSync(junieDirectory, {recursive: true});
+    fs.mkdirSync(hardStopFixtureBinDirectory);
+    const hardStopDatePath = path.join(hardStopFixtureBinDirectory, 'date');
+    const hardStopSleepPath = path.join(hardStopFixtureBinDirectory, 'sleep');
+    fs.writeFileSync(hardStopDatePath, [
+      '#!/bin/sh',
+      'case "$1" in',
+      '  -d) if [ "$2" = now ]; then printf "0\\n"; else printf "2\\n"; fi ;;',
+      '  +%s) if [ -f "$TEST_COMMITTED_FILE" ]; then printf "2\\n"; else printf "0\\n"; fi ;;',
+      '  +%T) printf "00:00:02\\n" ;;',
+      '  *) exec /usr/bin/date "$@" ;;',
+      'esac',
+    ].join('\n') + '\n');
+    fs.writeFileSync(hardStopSleepPath, '#!/bin/sh\ncase "$1" in 30) : > "$HARD_STOP_READY_FILE"; /bin/sleep 0.1 ;; *) exit 0 ;; esac\n');
+    fs.chmodSync(hardStopDatePath, 0o755);
+    fs.chmodSync(hardStopSleepPath, 0o755);
+    const hardStopRunCommand = `
+set -u
+hard_stop_script=$1
+worktree=$2
+mode=$3
+start_file=$4
+committed_file=$5
+output_file=$6
+ready_file=$7
+hard_stop_pid=
+developer_pid=
+cleanup() {
+  if [ -n "$hard_stop_pid" ]; then kill -TERM "$hard_stop_pid" 2>/dev/null || :; wait "$hard_stop_pid" 2>/dev/null || :; fi
+  if [ -n "$developer_pid" ]; then
+    developer_state=$(ps -o stat= -p "$developer_pid" 2>/dev/null) || developer_state=
+    case "$developer_state" in ''|Z*) ;; *) kill -TERM "$developer_pid" 2>/dev/null || : ;; esac
+    wait "$developer_pid" 2>/dev/null || :
+  fi
+}
+trap cleanup EXIT
+cd "$worktree" || exit 1
+(
+  exec -a "$worktree/junie-app/bin/junie --skip-update-check" /bin/bash -c '
+    while [ ! -e "$1" ]; do /bin/sleep 0.01; done
+    git -c user.name=fixture -c user.email=fixture@example.invalid commit --quiet --allow-empty -m "runner commit"
+    : > "$2"
+    exec -a "$3" /bin/sleep 1000
+  ' hard-stop-developer "$start_file" "$committed_file" "$worktree/junie-app/bin/junie --skip-update-check"
+) &
+developer_pid=$!
+if [ "$mode" = runner ]; then
+  AGENTS_RUNNER_HARD_STOP=1 "$hard_stop_script" "$worktree" fixture-deadline > "$output_file" 2>&1 &
+else
+  "$hard_stop_script" "$worktree" fixture-deadline > "$output_file" 2>&1 &
+fi
+hard_stop_pid=$!
+attempt=0
+while [ ! -f "$ready_file" ] && [ "$attempt" -lt 200 ]; do
+  kill -0 "$hard_stop_pid" 2>/dev/null || break
+  /bin/sleep 0.01
+  attempt=$((attempt + 1))
+done
+if [ ! -f "$ready_file" ]; then
+  echo "hard-stop.sh did not start its initial wait: $(cat "$output_file")" >&2
+  exit 1
+fi
+touch "$start_file"
+wait "$hard_stop_pid"
+hard_stop_status=$?
+hard_stop_pid=
+developer_state=$(ps -o stat= -p "$developer_pid" 2>/dev/null) || developer_state=
+if [ "$mode" = runner ]; then
+  case "$developer_state" in ''|Z*) wait "$developer_pid" 2>/dev/null || : ;; *) echo "runner-started hard stop left a live developer process (state $developer_state)" >&2; exit 1 ;; esac
+  developer_state=$(ps -o stat= -p "$developer_pid" 2>/dev/null) || developer_state=
+  if [ "$hard_stop_status" -ne 0 ] || ! grep -q '^hard stop at ' "$output_file" || [ -n "$developer_state" ]; then
+    echo "runner-started hard stop must kill a committed but still-running developer at the deadline (status $hard_stop_status, state $developer_state): $(cat "$output_file")" >&2
+    exit 1
+  fi
+else
+  case "$developer_state" in ''|Z*) echo "manual hard stop must leave the developer running after a commit: $(cat "$output_file")" >&2; exit 1;; esac
+  if [ "$hard_stop_status" -ne 0 ] || ! grep -q '^committed: ' "$output_file"; then
+    echo "manual hard stop must retain its commit behavior: $(cat "$output_file")" >&2
+    exit 1
+  fi
+fi
+`;
+    const runHardStopFixture = (mode, runName) => {
+      const startFile = path.join(runnerFixtureDirectory, `${runName}.start`);
+      const committedFile = path.join(runnerFixtureDirectory, `${runName}.committed`);
+      const outputFile = path.join(runnerFixtureDirectory, `${runName}.log`);
+      const readyFile = path.join(runnerFixtureDirectory, `${runName}.ready`);
+      const result = spawnSync('bash', [
+        '-c', hardStopRunCommand, 'runner-hard-stop-fixture', hardStopScript, worktree, mode, startFile, committedFile, outputFile, readyFile,
+      ], {
+        encoding: 'utf8',
+        timeout: 10000,
+        env: {
+          ...process.env,
+          PATH: `${hardStopFixtureBinDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+          TEST_COMMITTED_FILE: committedFile,
+          HARD_STOP_READY_FILE: readyFile,
+        },
+      });
+      return result;
+    };
+    const runnerStartedHardStopRun = runHardStopFixture('runner', 'runner-started-hard-stop');
+    if (runnerStartedHardStopRun.error || runnerStartedHardStopRun.status !== 0) {
+      fail(`hard-stop.sh runner-started fixture must stop a run that commits then hangs at the deadline: ${runnerStartedHardStopRun.error ?? runnerStartedHardStopRun.stderr.trim()}`);
+    }
+    const manualHardStopRun = runHardStopFixture('manual', 'manual-hard-stop');
+    if (manualHardStopRun.error || manualHardStopRun.status !== 0) {
+      fail(`hard-stop.sh manual fixture must keep stopping when a commit lands: ${manualHardStopRun.error ?? manualHardStopRun.stderr.trim()}`);
+    }
   }
 } finally {
   fs.rmSync(runnerFixtureDirectory, {recursive: true, force: true});
@@ -1012,6 +1134,16 @@ Claude-Session: https://claude.ai/code/session_01KCfboRGBWkC8ZhnrdwkBgL
         fail(`commit-message check must stay quiet for an exact message: ${exactCommit.error ?? exactRun.error ?? exactRun.stdout.trim()}`);
       }
 
+      const extraBlankLinesBase = currentHead();
+      const extraBlankLinesMessage = expectedMessage.replace('\n\nCo-authored-by:', '\n\n\nCo-authored-by:')
+        .replace('\n\nClaude-Session:', '\n\n\nClaude-Session:');
+      const extraBlankLinesCommit = commitMessage(extraBlankLinesMessage);
+      const extraBlankLinesRun = runMessageCheck(extraBlankLinesBase);
+      if (extraBlankLinesCommit.error || extraBlankLinesCommit.status !== 0 || extraBlankLinesRun.error ||
+          extraBlankLinesRun.status !== 0 || extraBlankLinesRun.stdout !== '') {
+        fail(`commit-message check must normalize blank lines in the body: ${extraBlankLinesCommit.error ?? extraBlankLinesRun.error ?? extraBlankLinesRun.stdout.trim()}`);
+      }
+
       const wrongSubjectBase = currentHead();
       const wrongSubjectCommit = commitMessage(expectedMessage.replace('#38: runners check commit messages, start their own hard stop; a hook refuses & on runs; agy headless; 2.21.0', 'Wrong subject'));
       const wrongSubjectHash = currentHead();
@@ -1030,11 +1162,22 @@ Claude-Session: https://claude.ai/code/session_01KCfboRGBWkC8ZhnrdwkBgL
       const wrongTrailerHash = currentHead();
       const wrongTrailerRun = runMessageCheck(wrongTrailerBase);
       if (wrongTrailerCommit.error || wrongTrailerCommit.status !== 0 || wrongTrailerRun.error || wrongTrailerRun.status !== 0 ||
-          !wrongTrailerRun.stdout.includes(`COMMIT-MESSAGE: ${wrongTrailerHash}`) || !wrongTrailerRun.stdout.includes('trailers differ')) {
+          !wrongTrailerRun.stdout.includes(`COMMIT-MESSAGE: ${wrongTrailerHash}`) || !wrongTrailerRun.stdout.includes('body differs')) {
         fail(`commit-message check must warn on an extra Co-authored-by trailer: ${wrongTrailerCommit.error ?? wrongTrailerRun.error ?? wrongTrailerRun.stdout.trim()}`);
       }
       if (wrongTrailerRun.stdout.trim().split('\n').length !== 1) {
         fail('commit-message check must print one warning line for an extra Co-authored-by trailer');
+      }
+
+      const changedCoauthorBase = currentHead();
+      const changedCoauthorMessage = expectedMessage.replace('Gennadij Ivanov', 'Changed Co-author');
+      const changedCoauthorCommit = commitMessage(changedCoauthorMessage);
+      const changedCoauthorHash = currentHead();
+      const changedCoauthorRun = runMessageCheck(changedCoauthorBase);
+      if (changedCoauthorCommit.error || changedCoauthorCommit.status !== 0 || changedCoauthorRun.error ||
+          changedCoauthorRun.status !== 0 || !changedCoauthorRun.stdout.includes(`COMMIT-MESSAGE: ${changedCoauthorHash}`) ||
+          !changedCoauthorRun.stdout.includes('body differs')) {
+        fail(`commit-message check must warn when the Co-authored-by paragraph changes: ${changedCoauthorCommit.error ?? changedCoauthorRun.error ?? changedCoauthorRun.stdout.trim()}`);
       }
 
       const amendBase = currentHead();
@@ -2642,6 +2785,10 @@ const longCommand = ['/p/run-junie.sh wt log "t"', 'x'.repeat(100 * 1024)].join(
 const checklistBackgroundFixtures = [
   '/p/run-junie.sh wt log task &',
   '/p/run-junie.sh wt log task & echo done',
+  '/p/run-junie.sh wt log task &)',
+  '/p/run-junie.sh wt log task &;',
+  '/p/run-junie.sh wt log x >l 2>&1 &',
+  '/p/run-junie.sh wt log x && foo &',
   '/p/run-opencode.sh wt model log task &',
   '/p/run-agy.sh wt log task &',
   '/p/run-claude.sh wt log task &',
@@ -2674,6 +2821,11 @@ const checklistFixtures = [
   ['bash -x -e /p/run-junie.sh wt log t', true],
   ['cd wt && /p/run-opencode.sh wt m log "t"', true],
   ['/p/run-junie.sh wt log "task" && echo done', true],
+  ['/p/run-junie.sh wt log "fix A & B"', true],
+  ["/p/run-junie.sh wt log 'fix A & B'", true],
+  ['/p/run-junie.sh wt log task &>l', true],
+  ['/p/run-junie.sh wt log task >&1', true],
+  ['/p/run-junie.sh wt log task 2>&1 && echo', true],
   ['echo start\n/p/run-junie.sh wt log "task"', true],
   ['bash -n scripts/run-junie.sh', false],
   ['sh -n scripts/run-junie.sh', false],

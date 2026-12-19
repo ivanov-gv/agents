@@ -22,8 +22,7 @@ Developer harnesses keep their own copies, and an old copy silently lacks newer 
 - Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
 - Antigravity, in a clone of this repository after `git fetch`: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
 
-Developer runners support `RUN_LIMIT_MINUTES` (default `60`; `0` disables the watchdog), `COMMIT_MESSAGE_FILE` (check
-new commit subjects/trailers) and `FIX_COMMIT_MESSAGE=1` (amend one new commit's message from that file if the index is clean).
+Developer runner controls and commit-message handling: [developer-subagents](plugins/agents/skills/developer-subagents/SKILL.md).
 
 ## How it works
 

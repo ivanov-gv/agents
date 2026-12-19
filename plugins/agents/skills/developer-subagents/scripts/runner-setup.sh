@@ -45,10 +45,10 @@ start_hard_stop() {
     *) return 0 ;;
   esac
   if ! runner_deadline=$(date -d "+$runner_limit_minutes minutes" '+%Y-%m-%d %H:%M:%S'); then
-    echo "Cannot calculate hard-stop deadline for RUN_LIMIT_MINUTES=$runner_limit_minutes" >&2
-    return 1
+    echo "WARNING: cannot calculate hard-stop deadline for RUN_LIMIT_MINUTES=$runner_limit_minutes; continuing without watchdog" >&2
+    return 0
   fi
-  "$script_dir/hard-stop.sh" "$1" "$runner_deadline" >>"$2" 2>&1 &
+  AGENTS_RUNNER_HARD_STOP=1 "$script_dir/hard-stop.sh" "$1" "$runner_deadline" >>"$2" 2>&1 &
   runner_hard_stop_pid=$!
 }
 
@@ -75,18 +75,35 @@ record_commit_base() {
 check_commit_messages() {
   [ -n "${COMMIT_MESSAGE_FILE:-}" ] || return 0
   base_commit=$1
-  new_commits=$(git rev-list --reverse "$base_commit..HEAD") || return 1
-  set -- $new_commits
-  new_commit_count=$#
-  expected_subject=$(sed -n '1p' "$COMMIT_MESSAGE_FILE") || return 1
-  expected_trailers=$(git interpret-trailers --parse < "$COMMIT_MESSAGE_FILE") || return 1
-  for new_commit do
-    actual_subject=$(git show -s --format=%s "$new_commit") || return 1
-    actual_trailers=$(git show -s --format=%B "$new_commit" | git interpret-trailers --parse) || return 1
+  expected_message=$(cat "$COMMIT_MESSAGE_FILE") || return 1
+  expected_subject=$(printf '%s\n' "$expected_message" | sed -n '1p') || return 1
+  expected_body=
+  if [ "$expected_message" != "$expected_subject" ]; then
+    expected_body=${expected_message#"$expected_subject"}
+    expected_body=${expected_body#?}
+  fi
+  expected_body=$(printf '%s\n' "$expected_body" | git stripspace) || return 1
+  new_commit_count=$(git rev-list --count "$base_commit..HEAD") || return 1
+  new_commit_messages=$(git log --reverse --format='%H%x1f%B%x1e' "$base_commit..HEAD") || return 1
+  record_separator=$(printf '\036')
+  field_separator=$(printf '\037')
+  while [ -n "$new_commit_messages" ]; do
+    new_commit_record=${new_commit_messages%%"$record_separator"*}
+    new_commit_messages=${new_commit_messages#*"$record_separator"}
+    new_commit_messages=${new_commit_messages#?}
+    new_commit=${new_commit_record%%"$field_separator"*}
+    actual_message=${new_commit_record#*"$field_separator"}
+    actual_subject=$(printf '%s\n' "$actual_message" | sed -n '1p') || return 1
+    actual_body=
+    if [ "$actual_message" != "$actual_subject" ]; then
+      actual_body=${actual_message#"$actual_subject"}
+      actual_body=${actual_body#?}
+    fi
+    actual_body=$(printf '%s\n' "$actual_body" | git stripspace) || return 1
     difference=
     if [ "$actual_subject" != "$expected_subject" ]; then difference='subject differs'; fi
-    if [ "$actual_trailers" != "$expected_trailers" ]; then
-      if [ -n "$difference" ]; then difference="$difference; trailers differ"; else difference='trailers differ'; fi
+    if [ "$actual_body" != "$expected_body" ]; then
+      if [ -n "$difference" ]; then difference="$difference; body differs"; else difference='body differs'; fi
     fi
     [ -n "$difference" ] || continue
     can_amend=false
