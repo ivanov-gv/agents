@@ -1,7 +1,7 @@
 ---
 summary: Measured comparison of developer subagents (opencode models, Junie, Antigravity) and the incidents behind the lead's review rules.
 rules: ../SKILL.md
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # Developer subagents: background
@@ -67,6 +67,23 @@ subagent wrote.
 A read-only Codex reviewer works from files: save `git diff <base>...HEAD > .build/review.diff` and the task brief in
 the worktree and point it at both. Its sandbox may lack network and block git subprocesses, so run heavy checks
 yourself.
+
+## Runner lifecycle and commit messages
+
+Each developer runner starts `hard-stop.sh` for its worktree and stops/reaps it on exit. `RUN_LIMIT_MINUTES` sets its
+deadline in minutes (default `60`; `0` disables it); invalid values stop the run before the CLI starts. The watchdog can
+still be run manually for processes that the developer runners did not start.
+
+If `COMMIT_MESSAGE_FILE` is set, a relative path resolves from the runner's launch directory; the runner requires a
+readable file and records `HEAD` before the CLI starts. After the run it checks each new commit's subject and trailers
+against that file, warning once per mismatch as
+`COMMIT-MESSAGE: <hash>: <difference>`. `FIX_COMMIT_MESSAGE=1` amends the message to the file's full text only when
+exactly one new commit exists and there are no staged changes, keeping the run's author and committer identity. With
+staged changes it warns and leaves the commit and index untouched. Older commits are outside the range.
+
+Antigravity's headless `--settings` allows `command(git)` and the project check `node scripts/check.mjs` for that
+session only. The existing auto permission mode and `--sandbox` remain enabled, so the grant is not persisted and the
+worktree remains the sandbox boundary.
 
 ## Incidents behind the rules
 

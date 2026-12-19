@@ -58,6 +58,8 @@ else
 fi
 run_start_line=$(wc -l < "$log") || exit 1
 
+record_commit_base || exit 1
+start_hard_stop "$PWD" "$log" || exit 1
 start=$(date +%s)
 # The rules reach a Claude agent only through its prompt.
 # Agent, git push and agent CLIs are denied. The user's deny rules still apply, Bash is otherwise
@@ -68,6 +70,7 @@ claude -p --model "$model" "$@" --append-system-prompt-file "$rules_file" --perm
   --allowedTools "Read,Edit,Write,Glob,Grep,Bash" --disallowedTools "Agent" "Bash(git push:*)" "Bash(claude:*)" "Bash(junie:*)" \
   "Bash(agy:*)" "Bash(opencode:*)" "Bash(codex:*)" --output-format stream-json --verbose -- "$task" >>"$log" 2>&1
 status=$?
+check_commit_messages "$runner_base_commit" || status=1
 echo "exit $status after $(( $(date +%s) - start ))s log $log"
 result=
 if [ "$have_jq" = true ]; then

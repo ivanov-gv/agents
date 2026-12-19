@@ -2,6 +2,25 @@
 # Linux only. hard-stop.sh <worktree> <HH:MM deadline>: wait for a new commit, the developer's exit, or the deadline.
 set -u
 
+sleep_pid=
+stop_hard_stop() {
+  if [ -n "$sleep_pid" ]; then
+    kill -TERM "$sleep_pid" 2>/dev/null || :
+    wait "$sleep_pid" 2>/dev/null || :
+  fi
+  exit 0
+}
+trap 'stop_hard_stop' HUP INT TERM
+
+wait_interval() {
+  sleep "$1" &
+  sleep_pid=$!
+  wait "$sleep_pid"
+  sleep_status=$?
+  sleep_pid=
+  return "$sleep_status"
+}
+
 usage() {
   printf 'Usage: %s <worktree> <HH:MM deadline> | --stop-now <worktree>\n' "$0" >&2
 }
@@ -144,13 +163,13 @@ fi
 
 cd "$worktree" || exit 1
 base=$(git rev-parse HEAD) || exit 1
-sleep 30  # the developer may still be starting
+wait_interval 30 || exit $?
 developer_has_exited=false
 while :; do
   if [ "$(date +%s)" -ge "$deadline" ] || [ "$(git rev-parse HEAD)" != "$base" ]; then break; fi
   if ! current_developer_pids=$(developer_pids); then exit 2; fi
   if [ -z "$current_developer_pids" ]; then developer_has_exited=true; break; fi
-  sleep 15
+  wait_interval 15 || exit $?
 done
 if [ "$(git rev-parse HEAD)" != "$base" ]; then
   echo "committed: $(git log --oneline -1)"

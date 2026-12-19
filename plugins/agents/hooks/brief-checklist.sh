@@ -10,9 +10,15 @@ separator='(^|[;&|])[[:space:]]*'
 assignment="[[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)"
 launcher='(env|nohup|time|exec|bash|sh)([[:space:]]+-[^n[:space:]][^[:space:]]*)*'
 runner_path="[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy|claude)\.sh[\"']?"
-runner_start_pattern="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}([[:space:];&|]|\$)"
+runner_command_prefix="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}"
+runner_start_pattern="${runner_command_prefix}([[:space:];&|]|\$)"
 if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
   exit 0
+fi
+runner_background_pattern="${runner_command_prefix}[[:space:]]*[^;&|]*[^;&|]&([[:space:]]|\$)"
+if grep -Eq "$runner_background_pattern" <<<"$command"; then
+  printf 'Do not background a developer runner with &: use the harness background mode for exit notification.\n' >&2
+  exit 2
 fi
 
 sections=$(bash "$(dirname "$0")/step-limits.sh")

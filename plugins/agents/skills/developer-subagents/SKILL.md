@@ -41,6 +41,8 @@ reach the developer whether or not it loads skills. Runners commit as `AGENTS_AU
   directory, not the worktree.
 - Junie: `scripts/run-junie.sh [--resume] <worktree> <log-name> "<task>"`; for a review round say "one new commit on
   top; do not amend". Resume takes the worktree's newest indexed session; it requires `jq`.
+- `COMMIT_MESSAGE_FILE` checks new commit subjects/trailers.
+- Built-in watchdog: `hard-stop.sh` (default 60m; `RUN_LIMIT_MINUTES=0` disables).
 - One worktree per task. Parallel runs share local CPU and memory through the checks they run.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
   never a shell `timeout` (it kills the run).
@@ -56,8 +58,8 @@ limits.
   failing tests from your own run) and one fast check command. The developer never runs the full suite; you run it
   once before the PR.
 - One commit per step. Review it as soon as it lands, before the next step starts.
-- Hard stop at 60 minutes: kill by PID, review, resume with a narrower brief. No commit after an hour means the step
-  was too big.
+- Runner watchdogs stop runs at 60 minutes: review and resume with a narrower brief. No commit after an hour means the
+  step was too big.
 - When a developer stops mid-step (quota, crash), commit or stash its work, then re-split what is left. Handing "the
   rest" to the next developer as one step repeats the mistake.
 
@@ -113,8 +115,8 @@ limits.
 
 ## Keep runs healthy
 
-- Watch every run with `scripts/watch-dev.sh <log>` and bound it with `scripts/hard-stop.sh <worktree> <HH:MM>`; how
-  to stop each CLI is in the [lead method](references/lead-method.md). A stuck run: kill by PID, resume the session.
+- Watch with `scripts/watch-dev.sh <log>`; see the [lead method](references/lead-method.md) for stopping CLIs. For a
+  stuck run, kill by PID and resume.
 - Watch every open PR too (lead method).
 - Run heavy or real checks yourself (browser suites, workflow runs, dispatches on CI) when the developer or the
   machine cannot.

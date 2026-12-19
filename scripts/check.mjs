@@ -679,6 +679,16 @@ let gitStatusExit;
 const markerPathResult = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'agents-developer-run'], {encoding: 'utf8'});
 const markerPath = markerPathResult.status === 0 ? markerPathResult.stdout.trim() : '';
 const developerRunMarker = markerPath && fs.existsSync(markerPath) ? fs.readFileSync(markerPath, 'utf8').trim() : '';
+const runnerChildren = spawnSync('ps', ['-o', 'pid=,args=', '--ppid', String(process.ppid)], {encoding: 'utf8'});
+const hardStopLine = (runnerChildren.stdout ?? '').split(String.fromCharCode(10)).find(line => line.includes('/hard-stop.sh '));
+const hardStopPid = hardStopLine ? Number(hardStopLine.trim().split(' ')[0]) : undefined;
+let hardStopAlive = false;
+if (hardStopPid) {
+  try { process.kill(hardStopPid, 0); hardStopAlive = true; } catch {}
+}
+const hardStopChildResult = hardStopPid ? spawnSync('ps', ['-o', 'pid=', '--ppid', String(hardStopPid)], {encoding: 'utf8'}) : undefined;
+const hardStopChildren = (hardStopChildResult?.stdout ?? '').split(String.fromCharCode(10)).map(line => Number(line.trim())).filter(pid => Number.isInteger(pid) && pid > 0);
+const settingsIndex = args.indexOf('--settings');
 const rulesOption = executable === 'junie' ? '--ide-guidelines' : '--append-system-prompt-file';
 if (executable === 'junie' || executable === 'claude') {
   const rulesIndex = args.indexOf(rulesOption);
@@ -694,7 +704,7 @@ if (executable === 'junie' || executable === 'claude') {
   gitStatusExit = git.status;
 }
 
-fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid}));
+fs.writeFileSync(process.env.RUNNER_CAPTURE, JSON.stringify({args, task, rules, authorName: process.env.GIT_AUTHOR_NAME, geminiExists, gitStatus, gitStatusExit, developerRunMarker, runnerPid: process.ppid, hardStopPid, hardStopAlive, hardStopChildren, settings: settingsIndex < 0 ? '' : args[settingsIndex + 1]}));
 process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 `;
     for (const executable of ['junie', 'claude', 'opencode', 'agy']) {
@@ -730,11 +740,13 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
         RULE_PATHS: options.rulePaths ?? '',
         RUNNER_CAPTURE: capturePath,
+        ...(options.runLimitMinutes === undefined ? {} : {RUN_LIMIT_MINUTES: String(options.runLimitMinutes)}),
         SKILLS: requestedSkills,
         STUB_EXIT_STATUS: String(stubExitStatus),
       };
       if (options.authorEnv === undefined) delete environment.AGENTS_AUTHOR_ENV;
       else environment.AGENTS_AUTHOR_ENV = options.authorEnv;
+      if (options.runLimitMinutes === undefined) delete environment.RUN_LIMIT_MINUTES;
       if (options.authorEnv === undefined) delete environment.GIT_AUTHOR_NAME;
       const result = spawnSync(runnerPath, args, {
         cwd: runnerFixtureDirectory,
@@ -748,6 +760,7 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
 
     const firstDeveloperRule = developerRules.split('\n')[0];
     const expectedPluginVersion = json('plugins/agents/.claude-plugin/plugin.json').version;
+    let defaultHardStopStarted = false;
     for (const runner of runnerFixtures) {
       const runName = `selected-${runner.name}`;
       const run = runRunner(runner, runName, 'code-general');
@@ -757,11 +770,30 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
       if (!run.capture) {
         fail(`runner fixture "${runner.name}" did not invoke its stub`);
       } else {
+        if (run.capture.hardStopPid && run.capture.hardStopAlive) defaultHardStopStarted = true;
         if (!run.capture.rules.includes(firstDeveloperRule) || !run.capture.rules.includes('**GEN-1**')) {
           fail(`runner fixture "${runner.name}" did not deliver the selected rules`);
         }
         if (run.capture.developerRunMarker !== String(run.capture.runnerPid)) {
           fail(`runner fixture "${runner.name}" must expose its PID in the developer-run marker while the CLI runs`);
+        }
+        if (!run.capture.hardStopPid || !run.capture.hardStopAlive) {
+          fail(`runner fixture "${runner.name}" must start hard-stop.sh before invoking its CLI (PID ${run.capture.hardStopPid}, alive ${run.capture.hardStopAlive})`);
+        } else {
+          try {
+            process.kill(run.capture.hardStopPid, 0);
+            fail(`runner fixture "${runner.name}" must stop and reap hard-stop.sh after its CLI exits`);
+          } catch (error) {
+            if (error.code !== 'ESRCH') fail(`runner fixture "${runner.name}" could not verify hard-stop.sh stopped: ${error.message}`);
+          }
+          for (const childPid of run.capture.hardStopChildren) {
+            try {
+              process.kill(childPid, 0);
+              fail(`runner fixture "${runner.name}" must stop watchdog child process ${childPid} after its CLI exits`);
+            } catch (error) {
+              if (error.code !== 'ESRCH') fail(`runner fixture "${runner.name}" could not verify watchdog child ${childPid} stopped: ${error.message}`);
+            }
+          }
         }
         const log = fs.readFileSync(path.join(runnerFixtureDirectory, 'logs', `${runName}.log`), 'utf8');
         if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
@@ -769,6 +801,14 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         }
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
+        }
+        if (runner.name === 'agy') {
+          let settings;
+          try { settings = JSON.parse(run.capture.settings); } catch {}
+          if (!settings?.permissions?.allow?.includes('command(git)') ||
+              !settings.permissions.allow.includes('command(regex:node scripts/check\\.mjs)')) {
+            fail('runner fixture "agy" must use session-scoped permissions to allow Git and the project check command');
+          }
         }
       }
       if (developerRunMarkerPath && fs.existsSync(developerRunMarkerPath)) {
@@ -811,6 +851,16 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
       }
     }
 
+    const disabledHardStopRun = runRunner(runnerFixtures[0], 'hard-stop-disabled', '', worktree, 0, {runLimitMinutes: 0});
+    if (!defaultHardStopStarted || disabledHardStopRun.result.error || disabledHardStopRun.result.status !== 0 ||
+        !disabledHardStopRun.capture || disabledHardStopRun.capture.hardStopPid) {
+      fail(`runner fixture "RUN_LIMIT_MINUTES=0" must disable hard-stop.sh while the default starts it: ${disabledHardStopRun.result.error ?? `exit ${disabledHardStopRun.result.status}`}`);
+    }
+    const invalidHardStopRun = runRunner(runnerFixtures[0], 'hard-stop-invalid', '', worktree, 0, {runLimitMinutes: 'invalid'});
+    if (invalidHardStopRun.result.error || invalidHardStopRun.result.status === 0 || invalidHardStopRun.capture) {
+      fail('runner fixture must reject an invalid RUN_LIMIT_MINUTES before invoking its CLI');
+    }
+
     const defaultAuthorEnvPath = path.join(homeDirectory, '.agents/author.env');
     fs.mkdirSync(path.dirname(defaultAuthorEnvPath), {recursive: true});
     fs.writeFileSync(defaultAuthorEnvPath, 'export GIT_AUTHOR_NAME=default-bot\n');
@@ -848,9 +898,189 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
     if (outsideGitRun.result.status !== 1 || !outsideGitRun.result.stderr.includes(`run-agy.sh needs a git worktree: ${outsideGit}`) || outsideGitRun.capture) {
       fail('runner fixture "agy" must reject a directory outside a git worktree with its path');
     }
+
+    const hardStopScript = path.join(plugin, 'skills/developer-subagents/scripts/hard-stop.sh');
+    const hardStopLifecycleCommand = `
+set -u
+hard_stop_script=$1
+worktree=$2
+hard_stop_pid=
+child_pid=
+cleanup() {
+  if [ -n "$hard_stop_pid" ]; then
+    kill -TERM "$hard_stop_pid" 2>/dev/null || :
+    wait "$hard_stop_pid" 2>/dev/null || :
+  fi
+  if [ -n "$child_pid" ]; then
+    kill -TERM "$child_pid" 2>/dev/null || :
+    attempt=0
+    while [ "$attempt" -lt 100 ]; do
+      child_state=$(ps -o stat= -p "$child_pid" 2>/dev/null) || child_state=
+      case "$child_state" in ''|Z*) break;; esac
+      sleep 0.01
+      attempt=$((attempt + 1))
+    done
+  fi
+}
+trap cleanup EXIT
+deadline=$(date -d "+60 minutes" '+%Y-%m-%d %H:%M:%S') || exit 1
+"$hard_stop_script" "$worktree" "$deadline" >/dev/null 2>&1 &
+hard_stop_pid=$!
+attempt=0
+while [ "$attempt" -lt 200 ]; do
+  for candidate_pid in $(ps -o pid= --ppid "$hard_stop_pid"); do
+    candidate_command=$(ps -o args= -p "$candidate_pid" 2>/dev/null) || continue
+    case "$candidate_command" in *'sleep 30'*) child_pid=$candidate_pid; break;; esac
+  done
+  [ -n "$child_pid" ] && break
+  kill -0 "$hard_stop_pid" 2>/dev/null || break
+  sleep 0.01
+  attempt=$((attempt + 1))
+done
+if [ -z "$child_pid" ]; then
+  echo 'hard-stop.sh did not start its initial sleep' >&2
+  exit 1
+fi
+kill -TERM "$hard_stop_pid" 2>/dev/null || :
+wait "$hard_stop_pid" 2>/dev/null || :
+hard_stop_pid=
+sleep_state=$(ps -o stat= -p "$child_pid" 2>/dev/null) || sleep_state=
+case "$sleep_state" in ''|Z*) child_pid=;; *) echo "hard-stop.sh left sleep PID $child_pid after SIGTERM" >&2; exit 1;; esac
+`;
+    const hardStopLifecycleRun = spawnSync('sh', [
+      '-c', hardStopLifecycleCommand, 'hard-stop-lifecycle-fixture', hardStopScript, worktree,
+    ], {encoding: 'utf8', timeout: 10000});
+    if (hardStopLifecycleRun.error || hardStopLifecycleRun.status !== 0) {
+      fail(`hard-stop.sh must stop and reap its sleep process on SIGTERM: ${hardStopLifecycleRun.error ?? hardStopLifecycleRun.stderr.trim()}`);
+    }
   }
 } finally {
   fs.rmSync(runnerFixtureDirectory, {recursive: true, force: true});
+}
+
+const commitMessageFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-commit-message-fixtures-'));
+try {
+  const worktree = path.join(commitMessageFixtureDirectory, 'worktree');
+  const messageFile = path.join(commitMessageFixtureDirectory, 'expected-message.txt');
+  const actualMessageFile = path.join(commitMessageFixtureDirectory, 'actual-message.txt');
+  const runnerSetupScript = path.join(plugin, 'skills/developer-subagents/scripts/runner-setup.sh');
+  fs.mkdirSync(worktree);
+  const runGit = args => spawnSync('git', ['-C', worktree, ...args], {encoding: 'utf8'});
+  const gitInit = runGit(['init', '--quiet']);
+  if (gitInit.error || gitInit.status !== 0) {
+    fail(`commit-message fixtures could not initialize a scratch git worktree: ${gitInit.error ?? gitInit.stderr}`);
+  } else {
+    runGit(['config', 'user.name', 'fixture-bot']);
+    runGit(['config', 'user.email', 'fixture@example.invalid']);
+    const expectedMessage = `#38: runners check commit messages, start their own hard stop; a hook refuses & on runs; agy headless; 2.21.0
+
+Co-authored-by: Gennadij Ivanov <86804723+ivanov-gv@users.noreply.github.com>
+
+Claude-Session: https://claude.ai/code/session_01KCfboRGBWkC8ZhnrdwkBgL
+`;
+    fs.writeFileSync(messageFile, expectedMessage);
+    const commitMessage = text => {
+      fs.writeFileSync(actualMessageFile, text);
+      return runGit(['commit', '--allow-empty', '--quiet', '--file', actualMessageFile]);
+    };
+    const runMessageCheck = (baseCommit, fix = false) => spawnSync('sh', [
+      '-c', '. "$1"; shift; check_commit_messages "$@"', 'commit-message-fixture', runnerSetupScript, baseCommit,
+    ], {
+      cwd: worktree,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        COMMIT_MESSAGE_FILE: messageFile,
+        FIX_COMMIT_MESSAGE: fix ? '1' : '',
+      },
+    });
+    const currentHead = () => runGit(['rev-parse', 'HEAD']).stdout.trim();
+    const createBase = runGit(['commit', '--allow-empty', '--quiet', '-m', 'older incorrect message']);
+    if (createBase.error || createBase.status !== 0) {
+      fail(`commit-message fixtures could not create an old commit: ${createBase.error ?? createBase.stderr}`);
+    } else {
+      const oldCommit = currentHead();
+      const noNewCommit = runMessageCheck(oldCommit);
+      if (noNewCommit.error || noNewCommit.status !== 0 || noNewCommit.stdout !== '' || currentHead() !== oldCommit) {
+        fail(`commit-message check must not warn about or amend a commit from before the run: ${noNewCommit.error ?? `exit ${noNewCommit.status}: ${noNewCommit.stdout.trim()}`}`);
+      }
+
+      const exactBase = currentHead();
+      const exactCommit = commitMessage(expectedMessage);
+      const exactRun = runMessageCheck(exactBase);
+      if (exactCommit.error || exactCommit.status !== 0 || exactRun.error || exactRun.status !== 0 || exactRun.stdout !== '') {
+        fail(`commit-message check must stay quiet for an exact message: ${exactCommit.error ?? exactRun.error ?? exactRun.stdout.trim()}`);
+      }
+
+      const wrongSubjectBase = currentHead();
+      const wrongSubjectCommit = commitMessage(expectedMessage.replace('#38: runners check commit messages, start their own hard stop; a hook refuses & on runs; agy headless; 2.21.0', 'Wrong subject'));
+      const wrongSubjectHash = currentHead();
+      const wrongSubjectRun = runMessageCheck(wrongSubjectBase);
+      if (wrongSubjectCommit.error || wrongSubjectCommit.status !== 0 || wrongSubjectRun.error || wrongSubjectRun.status !== 0 ||
+          !wrongSubjectRun.stdout.includes(`COMMIT-MESSAGE: ${wrongSubjectHash}`) || !wrongSubjectRun.stdout.includes('subject differs')) {
+        fail(`commit-message check must warn on a wrong subject: ${wrongSubjectCommit.error ?? wrongSubjectRun.error ?? wrongSubjectRun.stdout.trim()}`);
+      }
+      if (wrongSubjectRun.stdout.trim().split('\n').length !== 1) {
+        fail('commit-message check must print one warning line for a wrong subject');
+      }
+
+      const wrongTrailerBase = currentHead();
+      const wrongTrailerMessage = `${expectedMessage}\nCo-authored-by: Junie <junie@jetbrains.com>\n`;
+      const wrongTrailerCommit = commitMessage(wrongTrailerMessage);
+      const wrongTrailerHash = currentHead();
+      const wrongTrailerRun = runMessageCheck(wrongTrailerBase);
+      if (wrongTrailerCommit.error || wrongTrailerCommit.status !== 0 || wrongTrailerRun.error || wrongTrailerRun.status !== 0 ||
+          !wrongTrailerRun.stdout.includes(`COMMIT-MESSAGE: ${wrongTrailerHash}`) || !wrongTrailerRun.stdout.includes('trailers differ')) {
+        fail(`commit-message check must warn on an extra Co-authored-by trailer: ${wrongTrailerCommit.error ?? wrongTrailerRun.error ?? wrongTrailerRun.stdout.trim()}`);
+      }
+      if (wrongTrailerRun.stdout.trim().split('\n').length !== 1) {
+        fail('commit-message check must print one warning line for an extra Co-authored-by trailer');
+      }
+
+      const amendBase = currentHead();
+      const wrongMessageCommit = commitMessage('Wrong subject\n');
+      const wrongMessageHash = currentHead();
+      const wrongMessageIdentity = runGit(['show', '-s', '--format=%an%x09%ae%x09%cn%x09%ce', wrongMessageHash]).stdout.trim();
+      const amendRun = runMessageCheck(amendBase, true);
+      const amendedHash = currentHead();
+      const amendedCommit = runGit(['cat-file', 'commit', amendedHash]);
+      const messageStart = amendedCommit.stdout.indexOf('\n\n') + 2;
+      const amendedMessage = messageStart > 1 ? amendedCommit.stdout.slice(messageStart) : '';
+      const amendedIdentity = runGit(['show', '-s', '--format=%an%x09%ae%x09%cn%x09%ce', amendedHash]).stdout.trim();
+      if (wrongMessageCommit.error || wrongMessageCommit.status !== 0 || amendRun.error || amendRun.status !== 0 ||
+          !amendRun.stdout.includes(`COMMIT-MESSAGE: ${wrongMessageHash}`) || amendedHash === wrongMessageHash ||
+          amendedMessage !== expectedMessage || amendedIdentity !== wrongMessageIdentity) {
+        fail(`FIX_COMMIT_MESSAGE=1 must amend the one new commit's message while keeping its identities: ${wrongMessageCommit.error ?? amendRun.error ?? `exit ${amendRun.status}: ${amendRun.stdout.trim()}`}`);
+      }
+
+      const multipleCommitBase = currentHead();
+      const firstMultipleCommit = commitMessage('Wrong first subject\n');
+      const firstMultipleHash = currentHead();
+      const secondMultipleCommit = runGit(['commit', '--allow-empty', '--quiet', '-m', 'second new commit']);
+      const multipleHead = currentHead();
+      const multipleRun = runMessageCheck(multipleCommitBase, true);
+      if (firstMultipleCommit.error || firstMultipleCommit.status !== 0 || secondMultipleCommit.error || secondMultipleCommit.status !== 0 ||
+          multipleRun.error || multipleRun.status !== 0 || currentHead() !== multipleHead ||
+          runGit(['rev-parse', `${firstMultipleHash}^{commit}`]).status !== 0 || !multipleRun.stdout.includes('COMMIT-MESSAGE:')) {
+        fail(`FIX_COMMIT_MESSAGE=1 must not amend when the run creates multiple commits: ${firstMultipleCommit.error ?? secondMultipleCommit.error ?? multipleRun.error ?? `exit ${multipleRun.status}: ${multipleRun.stdout.trim()}`}`);
+      }
+
+      const stagedBase = currentHead();
+      const stagedMessageCommit = commitMessage('Wrong staged subject\n');
+      const stagedHash = currentHead();
+      fs.writeFileSync(path.join(worktree, 'staged.txt'), 'staged work\n');
+      const stagedChanges = runGit(['add', 'staged.txt']);
+      const stagedRun = runMessageCheck(stagedBase, true);
+      const stagedPaths = runGit(['diff', '--cached', '--name-only']).stdout.trim();
+      if (stagedMessageCommit.error || stagedMessageCommit.status !== 0 || stagedChanges.error || stagedChanges.status !== 0 ||
+          stagedRun.error || stagedRun.status === 0 || currentHead() !== stagedHash ||
+          !stagedRun.stdout.includes('staged changes prevent amendment') || stagedPaths !== 'staged.txt') {
+        fail(`FIX_COMMIT_MESSAGE=1 must leave staged work uncommitted rather than amend it: ${stagedMessageCommit.error ?? stagedChanges.error ?? stagedRun.error ?? `exit ${stagedRun.status}: ${stagedRun.stdout.trim()}`}`);
+      }
+    }
+  }
+} finally {
+  fs.rmSync(commitMessageFixtureDirectory, {recursive: true, force: true});
 }
 
 const ruleReviewFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-rule-review-fixtures-'));
@@ -2409,6 +2639,22 @@ try {
 
 const checklistScript = path.join(plugin, 'hooks/brief-checklist.sh');
 const longCommand = ['/p/run-junie.sh wt log "t"', 'x'.repeat(100 * 1024)].join('\n');
+const checklistBackgroundFixtures = [
+  '/p/run-junie.sh wt log task &',
+  '/p/run-junie.sh wt log task & echo done',
+  '/p/run-opencode.sh wt model log task &',
+  '/p/run-agy.sh wt log task &',
+  '/p/run-claude.sh wt log task &',
+];
+for (const command of checklistBackgroundFixtures) {
+  const result = spawnSync('bash', [checklistScript], {
+    input: JSON.stringify({tool_input: {command}}),
+    encoding: 'utf8',
+  });
+  if (result.error || result.status !== 2 || !result.stderr.includes('use the harness background mode')) {
+    fail(`hooks/brief-checklist.sh must refuse a runner background operator in ${JSON.stringify(command)}: ${result.error ?? `exit ${result.status}: ${result.stderr.trim()}`}`);
+  }
+}
 const checklistFixtures = [
   [longCommand, true],
   ['"$HOME/x/run-junie.sh" wt log t', true],
@@ -2427,6 +2673,7 @@ const checklistFixtures = [
   ['MODEL=x nohup /p/run-agy.sh wt log t', true],
   ['bash -x -e /p/run-junie.sh wt log t', true],
   ['cd wt && /p/run-opencode.sh wt m log "t"', true],
+  ['/p/run-junie.sh wt log "task" && echo done', true],
   ['echo start\n/p/run-junie.sh wt log "task"', true],
   ['bash -n scripts/run-junie.sh', false],
   ['sh -n scripts/run-junie.sh', false],
