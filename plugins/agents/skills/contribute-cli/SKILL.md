@@ -5,9 +5,13 @@ description: Must use whenever you need to interact with GitHub. Get authenticat
 
 # contribute CLI
 
-You are authenticated on GitHub with CLI `github.com/ivanov-gv/contribute`.
-Use command `contribute` to interact with github and authenticate `gh`. Call `contribute --help` for reading its
-capabilities.
+Requires contribute v0.0.7 or later. Install or update it with:
+
+```bash
+go install github.com/ivanov-gv/contribute/cmd/contribute@latest
+```
+
+Use `contribute` to interact with GitHub. For other tools, pass the app token as `GH_TOKEN=$(contribute token) gh ...`.
 
 All gh commands should be prefixed with GH_TOKEN=$(contribute token):
 
@@ -23,18 +27,16 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 - **GH-2** Run writes in a script with `set -euo pipefail`, and check every issue, PR or comment ID before using it. A
   `set -e` typed in an interactive shell does not protect the next command.
 - **GH-3** Find new replies by GitHub's own UTC timestamps (`created_at`), never by the local clock.
-- **GH-4** Route every Git push to GitHub through `scripts/push.sh`, including tags and branch deletions; plain `git push`
-  can fall back to the owner's credential helper. Never use `--no-verify`.
-- **GH-5** Route every non-stacked PR merge through `scripts/merge-pr.sh`; it checks the head, app author, owner review
-  and the required check passed, when the repository has one, before squash-merging. Stacked PRs cannot be merged with
-  `gh pr merge`: run `scripts/merge-pr.sh <N> <head-sha> --check-only` first, then `gh stack merge`.
+- **GH-4** Route every Git push to GitHub through `contribute push [branch]`; use `--tag <tag>`, `--delete <branch>` or
+  `--delete --tag <tag>` as needed, and `--force-with-lease` for force updates. It pushes over HTTPS with the app token
+  and never falls back to the owner's credential helper. Never use `--no-verify`.
+- **GH-5** Route every PR merge through `contribute merge <N> --sha <head-sha> [--wait] [--check "CI gate"]`. It checks
+  the head, app author, owner's approval and that every run of the required check passed, then squash-merges. Use
+  `--check-only` to validate without merging and `--check ''` in a repository without CI. A stacked PR is refused: run
+  `contribute merge <N> --sha <head-sha> --check-only`, then `gh stack merge`.
 
 ## Scripts
 
-- Source `scripts/gh-app.sh` for the validated app token and `REPO`.
-- Use `scripts/push.sh` for branches, tags and remote branch deletions; set `AGENTS_PUSH_PATH` for extra hook tools.
-- Use `scripts/merge-pr.sh` to verify and squash-merge an approved PR.
-- Source `scripts/issue-tools.sh` for `set_parent`, `set_type` and `new_issue`.
 - Run `scripts/watch-prs.sh [--check <name>] <pr>...` to monitor PR state, checks, comments and reviews until all are closed; it stops if 10,000 event IDs are remembered in one run.
 - Run `scripts/wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]` or `scripts/wait-for.sh run <workflow> <commit> [--timeout <minutes>]` to wait for a package or workflow; timeout defaults to 30 minutes.
 
@@ -58,7 +60,7 @@ You are working with GitHub repositories using `contribute` CLI.
 2. Write code, run tests (`make test`), lint (`make lint`)
 3. Review your changes. Also, make sure everything meets the guidelines and skills you have.
 4. Commit: `git commit -m "Fix #<number>: <description>"`
-5. Push: `scripts/push.sh . <branch>`
+5. Push: `contribute push <branch>`
 
 ### 3. Create a PR
 
@@ -112,7 +114,7 @@ before making changes.
 ### 4. Push and notify
 
 ```bash  
-scripts/push.sh . <branch>
+contribute push <branch>
 contribute comment "All feedback addressed, PTAL. cc @ivanov-gv" --pr <N>
 ```  
 
@@ -133,10 +135,15 @@ If the latest review is APPROVED, the cycle is complete. Otherwise, go to 1. Rea
 
 ### 7. Merge after approval
 
-If approved and the required check passed, run `scripts/merge-pr.sh <N> <head-sha> [--wait]` to squash-merge. `--wait`
-polls a pending check up to 60 times, 60 s apart (about an hour). `--check-only` runs every check and exits 0 without
-merging; `--check ''` merges without a required check (repositories without CI) and prints a warning. A stacked PR is
-refused: merge the stack with `gh stack merge` after `--check-only` passes.
+If approved, run `contribute merge <N> --sha <head-sha> [--wait] [--check "CI gate"]` to squash-merge after every run
+of the required check passes. Use `--check-only` to validate without merging, or `--check ''` when the repository has
+no CI. For a stacked PR, run `contribute merge <N> --sha <head-sha> --check-only`, then `gh stack merge`.
+
+## Issues
+
+- Create: `contribute issue create --title ... (--body | --body-file path|-) [--type] [--milestone] [--label]... [--parent]`
+- Set type: `contribute issue set-type <n> <type>`
+- Set parent: `contribute issue set-parent <child> <parent>`
 
 ## Commands
 
