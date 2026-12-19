@@ -94,6 +94,7 @@ plugins/agents/
   skills/<name>/SKILL.md            rules and procedures
   skills/<name>/references/         skill-specific knowledge (index: docs/README.md)
   skills/contribute-cli/scripts/{gh-app.sh,push.sh,merge-pr.sh,issue-tools.sh,watch-prs.sh,wait-for.sh}
+  skills/developer-subagents/scripts/{scoreboard.sh,dev-availability.sh}
   skills/developer-subagents/author.env.example  commit identity template
   docs/                             index of every reference
   agents/compliance-reviewer.md     Claude reviewer agent

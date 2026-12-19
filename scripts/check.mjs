@@ -2589,6 +2589,191 @@ try {
   fs.rmSync(contributeCliFixtureDirectory, {recursive: true, force: true});
 }
 
+const developerSubagentsFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-developer-subagents-fixtures-'));
+const scoreboardScript = path.join(plugin, 'skills/developer-subagents/scripts/scoreboard.sh');
+const availabilityScript = path.join(plugin, 'skills/developer-subagents/scripts/dev-availability.sh');
+const scoreboardFixturePath = path.join(developerSubagentsFixtureDirectory, 'scoreboard.tsv');
+const scoreboardEnvironment = {...process.env, AGENTS_SCOREBOARD: scoreboardFixturePath};
+const runScoreboardFixture = (args, environment = {}) => spawnSync('bash', [scoreboardScript, ...args], {
+  encoding: 'utf8',
+  env: {...scoreboardEnvironment, ...environment},
+  timeout: 10000,
+});
+try {
+  const firstScoreboardRow = runScoreboardFixture([
+    'add', '--repo', 'owner/project', '--step', '#47: first step', '--harness', 'claude', '--tool', 'junie',
+    '--model', 'junie-lite', '--rounds', '2', '--minutes', '12', '--quota', 'free', '--verdict', 'approved',
+    '--note', 'first\tnote',
+  ]);
+  const secondScoreboardRow = runScoreboardFixture([
+    'add', '--repo', 'owner/project', '--step', '#39: second step', '--harness', 'codex', '--tool', 'agy',
+    '--model', 'gemini', '--rounds', '1', '--minutes', '8', '--verdict', 'reworked',
+  ]);
+  if (firstScoreboardRow.error || firstScoreboardRow.status !== 0 || secondScoreboardRow.error || secondScoreboardRow.status !== 0) {
+    fail(`scoreboard add fixture must append from different harnesses: ${firstScoreboardRow.error ?? firstScoreboardRow.stderr.trim()} ${secondScoreboardRow.error ?? secondScoreboardRow.stderr.trim()}`);
+  } else {
+    const scoreboardLines = fs.readFileSync(scoreboardFixturePath, 'utf8').split('\n');
+    if (scoreboardLines.at(-1) === '') scoreboardLines.pop();
+    const scoreboardHeader = 'date\trepo\tstep\tharness\ttool\tmodel\teffort\trounds\tminutes\tquota\tverdict\tnote';
+    if (scoreboardLines.length !== 3 || scoreboardLines[0] !== scoreboardHeader) {
+      fail(`scoreboard add must write its header once and one row per call: ${scoreboardLines.length} lines`);
+    }
+    for (const [rowNumber, line] of scoreboardLines.slice(1).entries()) {
+      if (line.split('\t').length !== 12) fail(`scoreboard row ${rowNumber + 1} must have 12 columns: ${line}`);
+    }
+    const firstColumns = scoreboardLines[1]?.split('\t') ?? [];
+    const secondColumns = scoreboardLines[2]?.split('\t') ?? [];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(firstColumns[0] ?? '') || firstColumns[3] !== 'claude' ||
+        firstColumns[4] !== 'junie' || firstColumns[11] !== 'first note' || secondColumns[3] !== 'codex') {
+      fail(`scoreboard add must use UTC, fixed columns, and replace tabs inside values with spaces: ${scoreboardLines.slice(1).join(' | ')}`);
+    }
+  }
+  const missingScoreboardFields = runScoreboardFixture(['add', '--repo', 'owner/project']);
+  if (missingScoreboardFields.error || missingScoreboardFields.status !== 2 ||
+      missingScoreboardFields.stderr.trim().split('\n').length !== 1 ||
+      !missingScoreboardFields.stderr.includes('missing required argument --step')) {
+    fail(`scoreboard add must report one missing-field error and exit 2: ${missingScoreboardFields.error ?? `${missingScoreboardFields.status}: ${missingScoreboardFields.stderr.trim()}`}`);
+  }
+
+  const addRankingRow = (model, rounds, minutes, verdict, repo = 'owner/ranking') => runScoreboardFixture([
+    'add', '--repo', repo, '--step', 'rank fixture', '--tool', 'junie', '--model', model,
+    '--rounds', String(rounds), '--minutes', String(minutes), '--verdict', verdict,
+  ]);
+  const rankingResults = [
+    addRankingRow('slow-approved', 2, 30, 'approved'),
+    addRankingRow('slow-approved', 4, 10, 'approved'),
+    addRankingRow('fast-partial', 1, 1, 'approved'),
+    addRankingRow('fast-partial', 1, 1, 'reworked'),
+  ];
+  const summaryResult = runScoreboardFixture(['summary', '--repo', 'owner/ranking']);
+  if (rankingResults.some(result => result.error || result.status !== 0) || summaryResult.error || summaryResult.status !== 0) {
+    fail(`scoreboard summary fixture must run: ${summaryResult.error ?? summaryResult.stderr.trim()}`);
+  } else {
+    const summaryLines = summaryResult.stdout.trim().split('\n');
+    const summaryModels = summaryLines.slice(1).map(line => line.trim().split(/\s+/)[1]);
+    if (summaryModels.join(',') !== 'slow-approved,fast-partial' ||
+        !summaryLines[1]?.includes('100%') || !summaryLines[2]?.includes('50%')) {
+      fail(`scoreboard summary must sort by approval share, then mean minutes: ${summaryResult.stdout.trim()}`);
+    }
+  }
+  const tieRankingResults = [
+    addRankingRow('slow', 1, 20, 'approved', 'owner/tie'),
+    addRankingRow('fast', 1, 5, 'approved', 'owner/tie'),
+  ];
+  const tieSummaryResult = runScoreboardFixture(['summary', '--repo', 'owner/tie']);
+  if (tieRankingResults.some(result => result.error || result.status !== 0) || tieSummaryResult.error || tieSummaryResult.status !== 0 ||
+      tieSummaryResult.stdout.trim().split('\n').slice(1).map(line => line.trim().split(/\s+/)[1]).join(',') !== 'fast,slow') {
+    fail(`scoreboard summary must use mean minutes to break approval-share ties: ${tieSummaryResult.error ?? tieSummaryResult.stdout.trim()}`);
+  }
+  const sinceSummaryResult = runScoreboardFixture(['summary', '--since', '2099-12-31', '--repo', 'owner/ranking']);
+  if (sinceSummaryResult.error || sinceSummaryResult.status !== 0 || sinceSummaryResult.stdout.trim().split('\n').length !== 1) {
+    fail(`scoreboard summary must filter out rows before --since: ${sinceSummaryResult.error ?? sinceSummaryResult.stdout.trim()}`);
+  }
+
+  const migratedScoreboardPath = path.join(developerSubagentsFixtureDirectory, 'migrated.tsv');
+  const oldScoreboardPath = path.join(developerSubagentsFixtureDirectory, 'old.tsv');
+  const existingMigratedRow = runScoreboardFixture([
+    'add', '--repo', 'owner/kept', '--step', 'keep existing row', '--tool', 'junie', '--model', 'junie-lite',
+    '--rounds', '1', '--minutes', '1', '--verdict', 'approved',
+  ], {AGENTS_SCOREBOARD: migratedScoreboardPath});
+  fs.writeFileSync(oldScoreboardPath, [
+    'date\ttask\tstep\tdeveloper\tmodel\tround\tminutes\toutcome\treview_findings\tlead_turns\tquota_used',
+    '2026-01-03\t#47\tfirst step\tjunie\tjunie-lite\t1-2\t12\tapproved\tnone\t1\tfree',
+    '2026-01-04\tagents#39\tprobe\tagy\tgemini\t2\t20',
+    '',
+    '',
+  ].join('\n'));
+  const migrateResult = runScoreboardFixture(['migrate', oldScoreboardPath], {AGENTS_SCOREBOARD: migratedScoreboardPath});
+  if (existingMigratedRow.error || existingMigratedRow.status !== 0 || migrateResult.error || migrateResult.status !== 0 ||
+      !/wrote 2\b/.test(migrateResult.stdout) || !/skipped 1\b/.test(migrateResult.stdout)) {
+    fail(`scoreboard migrate must append two rows and report one skipped row: ${migrateResult.error ?? `${migrateResult.stdout.trim()} ${migrateResult.stderr.trim()}`}`);
+  } else {
+    const migratedLines = fs.readFileSync(migratedScoreboardPath, 'utf8').split('\n');
+    if (migratedLines.at(-1) === '') migratedLines.pop();
+    const migratedFirstRow = migratedLines[2]?.split('\t') ?? [];
+    const migratedSecondRow = migratedLines[3]?.split('\t') ?? [];
+    if (migratedLines.length !== 4 || migratedLines[1]?.split('\t')[1] !== 'owner/kept' ||
+        migratedFirstRow.length !== 12 || migratedFirstRow[1] !== '' || migratedFirstRow[2] !== '#47: first step' ||
+        migratedFirstRow[3] !== '' || migratedFirstRow[4] !== 'junie' || migratedFirstRow[5] !== 'junie-lite' ||
+        migratedFirstRow[6] !== '' || migratedFirstRow[7] !== '2' ||
+        migratedFirstRow[9] !== 'free' || migratedFirstRow[10] !== 'approved' || migratedFirstRow[11] !== 'none' ||
+        migratedSecondRow.length !== 12 || migratedSecondRow[2] !== 'agents#39: probe' ||
+        migratedSecondRow[7] !== '2' || migratedSecondRow[8] !== '20' || migratedSecondRow[10] !== '') {
+      fail(`scoreboard migrate must map known fields, leave unknown fields empty, and preserve the target: ${migratedLines.join(' | ')}`);
+    }
+  }
+
+  const availabilityBinDirectory = path.join(developerSubagentsFixtureDirectory, 'bin');
+  fs.mkdirSync(availabilityBinDirectory);
+  const availabilityStub = `#!/usr/bin/env bash
+tool=\${0##*/}
+if [[ "\$tool" == agy && "\${1:-}" == usage ]]; then
+  printf '%s\\n' 'Gemini pool 18%' 'API_KEY=fixture-secret'
+  exit 0
+fi
+model=
+while ((\$#)); do
+  if [[ "\$1" == --model && \$# -gt 1 ]]; then model=\$2; shift 2; else shift; fi
+done
+model_slug=\${model//[^[:alnum:]]/_}
+response_name="PROBE_RESPONSE_\${tool}_\${model_slug}"
+response=\${!response_name:-OK}
+printf '%s\\n' "\$response"
+`;
+  for (const tool of ['junie', 'agy', 'opencode', 'claude', 'codex']) {
+    const stubPath = path.join(availabilityBinDirectory, tool);
+    fs.writeFileSync(stubPath, availabilityStub, {mode: 0o755});
+  }
+  const availabilityEnvironment = {
+    ...process.env,
+    PATH: `${availabilityBinDirectory}${path.delimiter}${process.env.PATH}`,
+    PROBE_RESPONSE_agy_gemini_4_carbon_medium: 'Free usage limit reached',
+    PROBE_RESPONSE_agy_credits: 'Add credits to continue',
+    PROBE_RESPONSE_opencode_large: 'request too large',
+    PROBE_RESPONSE_opencode_missing: 'Model unavailable',
+    PROBE_RESPONSE_claude_auth: 'Login expired',
+    PROBE_RESPONSE_codex_error: 'Unexpected response api_key=fixture-secret',
+    PROBE_RESPONSE_junie_junie_lite: 'CLI progress\nOK\nprobe finished',
+  };
+  const availabilityModels = 'agy/credits opencode/large opencode/missing claude/auth codex/error';
+  const availabilityResult = spawnSync('bash', [availabilityScript, '--models', availabilityModels], {
+    encoding: 'utf8',
+    env: availabilityEnvironment,
+    timeout: 20000,
+  });
+  if (availabilityResult.error || availabilityResult.status !== 0) {
+    fail(`dev-availability fixtures must run and report available developers: ${availabilityResult.error ?? `exit ${availabilityResult.status}: ${availabilityResult.stdout.trim()} ${availabilityResult.stderr.trim()}`}`);
+  } else {
+    const expectedAvailabilityLines = [
+      'junie/junie-lite available',
+      'agy/gemini-4-carbon-medium limit',
+      'agy/credits credits',
+      'opencode/large too-large',
+      'opencode/missing unavailable',
+      'claude/auth auth',
+      'codex/error error Unexpected response api_key=[REDACTED]',
+    ];
+    for (const expectedLine of expectedAvailabilityLines) {
+      if (!availabilityResult.stdout.split('\n').includes(expectedLine)) {
+        fail(`dev-availability must classify stub output as ${expectedLine}: ${availabilityResult.stdout.trim()}`);
+      }
+    }
+    if (!availabilityResult.stdout.includes('Gemini pool 18%') || availabilityResult.stdout.includes('fixture-secret')) {
+      fail(`dev-availability must print usage pools without exposing tokens or keys: ${availabilityResult.stdout.trim()}`);
+    }
+  }
+  const noAvailableDeveloperResult = spawnSync('bash', [availabilityScript, '--models', availabilityModels], {
+    encoding: 'utf8',
+    env: {...availabilityEnvironment, PROBE_RESPONSE_junie_junie_lite: 'Network error'},
+    timeout: 20000,
+  });
+  if (noAvailableDeveloperResult.error || noAvailableDeveloperResult.status !== 1) {
+    fail(`dev-availability must exit 1 when no probe is available: ${noAvailableDeveloperResult.error ?? `exit ${noAvailableDeveloperResult.status}`}`);
+  }
+} finally {
+  fs.rmSync(developerSubagentsFixtureDirectory, {recursive: true, force: true});
+}
+
 if (problems.length) {
   console.error(problems.map(p => `check: ${p}`).join('\n'));
   process.exit(1);
