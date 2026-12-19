@@ -22,6 +22,7 @@ if [ -z "${REPO:-}" ]; then
     *) printf '%s\n' 'cannot determine REPO: origin must point to github.com' >&2; return 1 ;;
   esac
   REPO=${REPO%.git}
+  unset originUrl
 fi
 
 if [[ ! "$REPO" =~ ^[^/]+/[^/]+$ || "$REPO" == *[[:space:]]* ]]; then

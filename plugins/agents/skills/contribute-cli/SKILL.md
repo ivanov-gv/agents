@@ -25,8 +25,9 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 - **GH-3** Find new replies by GitHub's own UTC timestamps (`created_at`), never by the local clock.
 - **GH-4** Route every Git push to GitHub through `scripts/push.sh`, including tags and branch deletions; plain `git push`
   can fall back to the owner's credential helper. Never use `--no-verify`.
-- **GH-5** Route every PR merge through `scripts/merge-pr.sh`; it checks the head, app author, owner review and required
-  check before squash-merging.
+- **GH-5** Route every non-stacked PR merge through `scripts/merge-pr.sh`; it checks the head, app author, owner review
+  and the required check passed, when the repository has one, before squash-merging. Stacked PRs cannot be merged with
+  `gh pr merge`: run `scripts/merge-pr.sh <N> <head-sha> --check-only` first, then `gh stack merge`.
 
 ## Scripts
 
@@ -132,7 +133,10 @@ If the latest review is APPROVED, the cycle is complete. Otherwise, go to 1. Rea
 
 ### 7. Merge after approval
 
-If approved and the required check passed, run `scripts/merge-pr.sh <N> <head-sha> [--wait]` to squash-merge.
+If approved and the required check passed, run `scripts/merge-pr.sh <N> <head-sha> [--wait]` to squash-merge. `--wait`
+polls a pending check up to 60 times, 60 s apart (about an hour). `--check-only` runs every check and exits 0 without
+merging; `--check ''` merges without a required check (repositories without CI) and prints a warning. A stacked PR is
+refused: merge the stack with `gh stack merge` after `--check-only` passes.
 
 ## Commands
 
