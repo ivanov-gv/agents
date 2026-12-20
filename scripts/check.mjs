@@ -1625,14 +1625,15 @@ try {
       const sourceManifest = JSON.parse(fs.readFileSync(path.join(plugin, '.claude-plugin/plugin.json'), 'utf8'));
       const installedManifest = JSON.parse(fs.readFileSync(junieManifestPath, 'utf8'));
       if (installedManifest.version !== sourceManifest.version) fail('install fixture "--junie" must copy the current plugin version');
-    }
-    fs.writeFileSync(path.join(juniePluginDirectory, 'stale-file'), 'remove old plugin files');
-    const junieRepeatInstall = runInstall(['--junie'], {JUNIE_HOME: junieHome});
-    if (junieRepeatInstall.error || junieRepeatInstall.status !== 0 || fs.existsSync(path.join(juniePluginDirectory, 'stale-file')) ||
-        !fs.existsSync(junieSkillPath) || fs.readFileSync(unrelatedExtensionPath, 'utf8') !== 'leave this extension alone\n' ||
-        fs.readFileSync(junieMarketplacePath, 'utf8') !== junieMarketplaceBefore ||
-        fs.readFileSync(junieExtensionsPath, 'utf8') !== junieExtensionsBefore) {
-      fail(`install fixture "--junie" must replace only its own copy idempotently: ${junieRepeatInstall.error ?? `exit ${junieRepeatInstall.status}: ${junieRepeatInstall.stdout.trim()} ${junieRepeatInstall.stderr.trim()}`}`);
+      const staleFilePath = path.join(juniePluginDirectory, 'stale-file');
+      fs.writeFileSync(staleFilePath, 'remove old plugin files');
+      const junieRepeatInstall = runInstall(['--junie'], {JUNIE_HOME: junieHome});
+      if (junieRepeatInstall.error || junieRepeatInstall.status !== 0 || fs.existsSync(staleFilePath) ||
+          !fs.existsSync(junieSkillPath) || fs.readFileSync(unrelatedExtensionPath, 'utf8') !== 'leave this extension alone\n' ||
+          fs.readFileSync(junieMarketplacePath, 'utf8') !== junieMarketplaceBefore ||
+          fs.readFileSync(junieExtensionsPath, 'utf8') !== junieExtensionsBefore) {
+        fail(`install fixture "--junie" must replace only its own copy idempotently: ${junieRepeatInstall.error ?? `exit ${junieRepeatInstall.status}: ${junieRepeatInstall.stdout.trim()} ${junieRepeatInstall.stderr.trim()}`}`);
+      }
     }
 
     const agyLogPath = path.join(installFixtureDirectory, 'agy-install.log');
