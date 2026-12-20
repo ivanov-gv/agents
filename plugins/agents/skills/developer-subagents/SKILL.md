@@ -17,11 +17,10 @@ these rules:
 2. Follow the user's or project's developer and model preferences, including any provider-diversity rule. Otherwise,
    choose from the availability result and `scripts/scoreboard.sh summary`, not a ranking prescribed by this skill.
 3. Record every step with `scripts/scoreboard.sh add`, including repository, issue/step, lead harness, developer tool,
-   model, effort, rounds, minutes, quota, verdict and useful notes. Its default file is `~/.agents/scoreboard.tsv`;
-   `AGENTS_SCOREBOARD` selects a shared alternate path.
+   model, effort, rounds, minutes, quota, verdict and useful notes.
 4. Compare time to an approved result, including review rounds. Use `summary --repo <owner/name>` and optionally
-   `--since <YYYY-MM-DD>` to compare the relevant work; a fast first pass needing several rounds loses.
-   `migrate` appends; running it twice duplicates rows. `summary` omits verdict-less rows from approval share.
+   `--since <YYYY-MM-DD>` to compare the relevant work; a fast first pass needing several rounds loses
+   ([scoreboard notes](references/developer-subagents.md#scoreboard-notes)).
 
 ## How to run
 
@@ -42,8 +41,7 @@ every run so rules arrive independently of skill discovery. Commits use `AGENTS_
 - Junie: `scripts/run-junie.sh [--resume] <worktree> <log-name> "<task>"`; for a review round say "one new commit on
   top; do not amend". Resume takes the worktree's newest indexed session; it requires `jq`.
 - `COMMIT_MESSAGE_FILE` checks new commit messages.
-- Runner watchdog: `hard-stop.sh` stops at the deadline or developer exit.
-- One worktree per task. Parallel runs share local CPU and memory through the checks they run.
+- One worktree per task.
 - Start runs with your harness's background mode, which notifies you on exit. Never use `&` (no notification) and
   never a shell `timeout` (it kills the run).
 
@@ -72,11 +70,12 @@ limits.
   UI); require the report to name the check and result.
 - Name the project's own fast test command, not a glob that may include browser tests.
 - Say "commit, do not push", with the exact subject, body and allowed trailers; never add excluded trailers.
-- Point to the project's AGENTS.md and guidelines.
+- Point to the project's AGENTS.md and guidelines; the developer follows them too.
 - For a line budget, specify editable lines; do not shorten other rules to make room.
 - Name needed skills in the one-line task ("Use the skills code-general, code-golang-errors, code-golang-structure,
   code-golang-conventions and code-golang-testing. Read .build/brief.md first."). Junie's capability filter reads task
-  text only, so name the skills; `run-junie.sh` exposes the plugin skills with `--skill-location` and injects their rules.
+  text only and hides the skills it judges irrelevant, so name the skills; `run-junie.sh` exposes the plugin skills
+  with `--skill-location` and injects their rules.
 - Put long briefs in a git-ignored worktree file (e.g. `.build/brief-<n>.md`) and pass a one-line task to read it first;
   long Junie command-line tasks can crash.
 
@@ -85,12 +84,15 @@ limits.
 - Read the diff, not the report. Run each new test on a scratch copy without its change; require a behavioral
   assertion failure, not a setup failure.
 - Read full failure output. Check the change against the request and project rules: green checks do not prove the merge
-  kept every change or that the design matches the owner's model. Check your own review notes against those rules too.
-- Before the PR, run a fresh read-only `compliance-review` (it may run checks). In Claude Code, use the Agent tool with
-  `agents:compliance-reviewer`, select a model, and include the request and rules (see
+  kept every change or that the design matches the owner's model. Check your own review notes against those rules too: a
+  convenient fix you suggest can break a rule the task itself stated.
+- Before the PR, run a fresh read-only `compliance-review`: it finds real gaps the developer called done (it may run
+  checks). In Claude Code, use the Agent tool with `agents:compliance-reviewer`, select a `model` per call, and include
+  the request and rules, since nothing else reliably reaches a subagent (see
   [how rules reach agents](references/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
 - Verify as owner: preview is the dev build (`cicd-general`); after merge compare dev with the approved artifact and
-  screenshots, and name the real-artifact check in the report.
+  screenshots, and name the real-artifact check in the report. A PR claim names the check that proves it on the real
+  artifact.
 - Confirm each new test runs in its project's test target; a skipped directory proves nothing.
 - After each run, check other checkouts' `git status`, new files in `~/.local` and `~/.config`, and replaced tools or
   extensions. Revert and report outside-worktree changes.
@@ -99,7 +101,6 @@ limits.
 
 - Failure proofs must fail on a behavioral assertion, not "module not found" (a setup failure).
 - Failure proofs skipped or called "implicit".
-- A test copies data instead of asserting behavior or a rule, unless the brief asks for a snapshot.
 - Inverted conditions; silent defaults pointing at production.
 - Other rules shortened or deleted to fit a line budget.
 - A test adapted to a bug, or app code changed to make a test pass.

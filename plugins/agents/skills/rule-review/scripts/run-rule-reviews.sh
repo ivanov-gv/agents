@@ -176,6 +176,19 @@ printf '%s\n' "$selected_skills" | tr ' ' '\n' | sed '/^$/d' > "$run_directory/r
 printf 'project\n' >> "$run_directory/reviewers.txt"
 
 sed '1,/^---$/d' "$rule_review_skill" > "$run_directory/rule-review-body.md" || exit 1
+# Long Junie --task arguments can crash, so the context goes in files the reviewer reads.
+context_note=
+if [ -n "$issue_file" ]; then
+  cp "$issue_file" "$run_directory/issue.md" || exit 1
+  context_note="Read the issue (the stated scope) in $run_directory/issue.md first."
+fi
+if [ -n "$stack_note_file" ]; then
+  cp "$stack_note_file" "$run_directory/stack-note.md" || exit 1
+  context_note="$context_note Read the stack note (later branches of the stack that handle other findings) in $run_directory/stack-note.md first."
+fi
+if [ -n "$context_note" ]; then
+  context_note="$context_note RR-7 applies."
+fi
 pending_pids=
 pending_count=0
 while IFS= read -r reviewer; do
@@ -197,17 +210,8 @@ while IFS= read -r reviewer; do
   fi
 
   task="Review the change in $run_directory/review.diff (changed files in $run_directory/changed.txt) against your rule list. Write the findings to $run_directory/$reviewer.findings.json as the rule-review skill describes."
-  if [ -n "$issue_file" ]; then
-    task="$task
-
-Issue text (the stated scope):
-$(cat "$issue_file")"
-  fi
-  if [ -n "$stack_note_file" ]; then
-    task="$task
-
-Stack note (later branches of the stack that handle other findings):
-$(cat "$stack_note_file")"
+  if [ -n "$context_note" ]; then
+    task="$task $context_note"
   fi
   # --model junie-lite is the smallest model, because reviewers run in parallel.
   junie --skip-update-check --model junie-lite --ide-guidelines "$rules_file" \

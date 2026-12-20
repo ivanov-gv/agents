@@ -11,9 +11,8 @@ Rules:
   hand-edits of generated output.
 - Never delete, skip or loosen a test or check to get green output. Never use --no-verify. Never shorten or weaken an
   existing rule to make room for a new one.
-- Write tests that assert behavior or a rule, not copied-data snapshots unless the brief asks; they must fail without
-  your change. Prove it in a scratch copy without the change, outside this directory, and paste the behavioral
-  assertion failure; "implicit" is not proof.
+- Write tests that fail without your change. Prove it in a scratch copy without the change, outside this
+  directory, and paste the behavioral assertion failure; "implicit" is not proof.
 - Build fixtures from a real record, preserving its shape and fields (sanitize values as needed).
 - Before committing behavior changes, run one check on real data or the real artifact (a browser for UI); name the
   check and its result in your report.

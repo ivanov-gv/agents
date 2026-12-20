@@ -1382,12 +1382,19 @@ fi
             RULE_REVIEW_MODIFY_REVIEWER: '', RULE_REVIEW_NON_ARRAY_REVIEWER: '',
             RULE_REVIEW_STARTS: startsFile, RULE_REVIEW_WORKTREE: worktree},
         });
-        const contextRunDirectory = path.join(logDirectory, fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort().pop() ?? '');
+        const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
+        const contextRunName = runNames.pop() ?? '';
+        const contextRunDirectory = path.join(logDirectory, contextRunName);
         const contextTaskPath = path.join(contextRunDirectory, 'project.task.txt');
         const contextTask = fs.existsSync(contextTaskPath) ? fs.readFileSync(contextTaskPath, 'utf8') : '';
-        if (contextRun.error || contextRun.status !== 0 || !contextTask.includes('Issue text') || !contextTask.includes('ISSUE-MARKER only section 3') ||
-            !contextTask.includes('Stack note') || !contextTask.includes('STACK-MARKER branch 5c handles docs')) {
-          fail(`rule-review fixture "issue and stack note" must put both, labelled, into the reviewer prompt: ${contextRun.error ?? contextRun.stderr}\n${contextTask}`);
+        const issueCopyPath = path.join(contextRunDirectory, 'issue.md');
+        const stackNoteCopyPath = path.join(contextRunDirectory, 'stack-note.md');
+        const issueCopy = fs.existsSync(issueCopyPath) ? fs.readFileSync(issueCopyPath, 'utf8') : '';
+        const stackNoteCopy = fs.existsSync(stackNoteCopyPath) ? fs.readFileSync(stackNoteCopyPath, 'utf8') : '';
+        if (contextRun.error || contextRun.status !== 0 || !contextTask.includes(issueCopyPath) || !contextTask.includes(stackNoteCopyPath) ||
+            contextTask.includes('ISSUE-MARKER') || !issueCopy.includes('ISSUE-MARKER only section 3') ||
+            !stackNoteCopy.includes('STACK-MARKER branch 5c handles docs')) {
+          fail(`rule-review fixture "issue and stack note" must copy both into the run directory and name the paths in the reviewer task: ${contextRun.error ?? contextRun.stderr}\n${contextTask}`);
         }
         const missingIssueRun = spawnSync(ruleReviewScript, ['--issue', path.join(ruleReviewFixtureDirectory, 'no-such-issue.txt'), worktree, baseRef], {
           cwd: ruleReviewFixtureDirectory,

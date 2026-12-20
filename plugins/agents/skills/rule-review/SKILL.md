@@ -55,14 +55,16 @@ hit), `minor`, or `warning` (a rule conflict, RR-6).
 
 ## For the lead
 
-`scripts/run-rule-reviews.sh [--issue <file>] [--stack-note <file>] <worktree> <base>` selects the skills for the changed files, starts one Junie reviewer per
-skill and one for the project's rules (`REVIEWER_LIMIT` at once, default 4), and merges their findings into
-`findings.json` in a run folder under `AGENTS_LOG_DIR` (default `~/.agents/logs`). `--issue` (or `RULE_REVIEW_ISSUE`) names a file with the issue text and `--stack-note` (or `RULE_REVIEW_STACK_NOTE`) a file
-with a short note on what later branches of the stack handle; both are optional and go labelled into every reviewer's
-prompt (RR-7). A missing file is exit 2. Exit 0: all reviewers wrote
-findings; 1: a reviewer or the setup failed; 2: wrong arguments; 3: a reviewer changed the worktree (RR-1). Then run the whole-change review
-(`compliance-review`): in the [benchmark](references/benchmark.md) rule reviewers and the whole-change reviewer found
-different issues, and only together most of them.
+`scripts/run-rule-reviews.sh [--issue <file>] [--stack-note <file>] <worktree> <base>` selects the skills for the
+changed files, starts one Junie reviewer per skill and one for the project's rules (`REVIEWER_LIMIT` at once, default
+4), and merges their findings into `findings.json` in a run folder under `AGENTS_LOG_DIR` (default `~/.agents/logs`).
+`--issue` (or `RULE_REVIEW_ISSUE`) names a file with the issue text and `--stack-note` (or `RULE_REVIEW_STACK_NOTE`) a
+file with a short note on what later branches of the stack handle. Both are optional; the script copies them into the
+run folder as `issue.md` and `stack-note.md`, and every reviewer's task names those paths (RR-7). A missing file is exit
+2. Exit 0: all reviewers wrote findings; 1: a reviewer or the setup failed; 2: wrong arguments; 3: a reviewer changed
+the worktree (RR-1). Then run the whole-change review (`compliance-review`): in the
+[benchmark](references/benchmark.md) rule reviewers and the whole-change reviewer found different issues, and only
+together most of them.
 
 - Verify each finding against the code before you send it to a developer: a reviewer sees one list and can misread
   intent, and a small model reports style noise.
