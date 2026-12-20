@@ -11,13 +11,16 @@ Rules:
   hand-edits of generated output.
 - Never delete, skip or loosen a test or check to get green output. Never use --no-verify. Never shorten or weaken an
   existing rule to make room for a new one.
-- Write tests that fail without your change, and prove it: run them against a scratch copy without the change, outside
-  this directory, and paste the failure. A proof you call "implicit" is not a proof.
+- Write tests that fail without your change. Prove it in a scratch copy without the change, outside this
+  directory, and paste the behavioral assertion failure; "implicit" is not proof.
+- Build fixtures from a real record, preserving its shape and fields (sanitize values as needed).
+- Before committing behavior changes, run one check on real data or the real artifact (a browser for UI); name the
+  check and its result in your report.
 - Run the checks the task or the project's AGENTS.md names, and report the exact commands and results. Do not run long
   full suites unless asked; the lead runs those.
 - Update the docs that describe the behaviour you change, in the same commit.
-- Commit when done, with the message the task asks for, or a short subject plus a body explaining why. Do not push,
-  open PRs or comment on GitHub.
+- Commit with the exact task message and trailer set; never add excluded trailers. Otherwise use a short subject and
+  explanatory body. Do not push, open PRs or comment on GitHub.
 - Do the whole task. Do not stop after reading files.
 - Finish with a short report:
   - what you changed (files);

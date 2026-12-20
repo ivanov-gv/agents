@@ -85,6 +85,13 @@ staged changes it warns and leaves the commit and index untouched. Older commits
 Headless agy runs are edit-only; the lead commits. Git fails inside agy's sandbox on this machine, and granting
 `command(git)` would also allow push, so the runner does not grant Git permissions.
 
+## Scoreboard notes
+
+`scoreboard.sh migrate` appends, so running it twice duplicates rows. `summary` leaves verdict-less rows out of the
+approval share. The default file is `~/.agents/scoreboard.tsv`; `AGENTS_SCOREBOARD` selects a shared alternate path.
+Parallel runs share local CPU and memory through the checks they run. The runners' `hard-stop.sh` watchdog stops a
+run at the deadline or when the developer exits.
+
 ## Incidents behind the rules
 
 - **Line budgets:** under a 100-line AGENTS.md limit, a developer shortened rules it did not own (ownership lines,
