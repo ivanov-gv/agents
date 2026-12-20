@@ -95,7 +95,8 @@ plugins/agents/
   hooks/                            hooks for Claude Code, Junie and Antigravity (hooks.json)
   skills/<name>/SKILL.md            rules and procedures
   skills/<name>/references/         skill-specific knowledge (index: docs/README.md)
-  skills/contribute-cli/scripts/{gh-app.sh,push.sh,merge-pr.sh,issue-tools.sh,watch-prs.sh,wait-for.sh}
+  skills/contribute-cli/SKILL.md     GitHub operations via contribute CLI
+  skills/contribute-cli/scripts/wait-for.sh  npm package version helper
   skills/developer-subagents/scripts/{scoreboard.sh,dev-availability.sh}
   skills/developer-subagents/author.env.example  commit identity template
   docs/                             index of every reference

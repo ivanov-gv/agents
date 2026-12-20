@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 
-scriptDirectory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 timeoutMinutes=30
 registry=
 waitInterval=${WAIT_FOR_INTERVAL:-60}
@@ -133,38 +132,7 @@ if [[ ${#arguments[@]} -eq 3 && "${arguments[0]}" == npm ]]; then
     timeoutIfExpired
     pauseOrTimeout
   done
-elif [[ ${#arguments[@]} -eq 3 && "${arguments[0]}" == run ]]; then
-  if [[ -n "$registry" || -z "${arguments[1]}" || ! "${arguments[2]}" =~ ^[[:xdigit:]]{7,64}$ ]]; then
-    printf '%s\n' 'usage: wait-for.sh run <workflow file or name> <commit sha> [--timeout <minutes>]' >&2
-    exit 2
-  fi
-  if ! . "$scriptDirectory/gh-app.sh"; then
-    exit 1
-  fi
-  startTime=$SECONDS
-  while true; do
-    timeoutIfExpired
-    if runInfo=$(gh run list --workflow "${arguments[1]}" --commit "${arguments[2]}" --repo "$REPO" \
-      --json status,conclusion,url --limit 1 \
-      --jq '.[0] | select(. != null) | "\(.status)\t\(.conclusion // "")\t\(.url // "")"' 2>"$stderrFile"); then
-      clearFailure
-      IFS=$'\t' read -r runStatus conclusion runUrl <<< "$runInfo"
-      if [[ "$runStatus" == completed ]]; then
-        printf 'workflow conclusion=%s url=%s\n' "${conclusion:-unknown}" "${runUrl:-unknown}"
-        if [[ "$conclusion" == success ]]; then
-          exit 0
-        fi
-        exit 1
-      fi
-    else
-      IFS= read -r errorLine < "$stderrFile" || :
-      recordFailure gh "$errorLine"
-      if ! . "$scriptDirectory/gh-app.sh" >/dev/null 2>&1; then :; fi
-    fi
-    timeoutIfExpired
-    pauseOrTimeout
-  done
 else
-  printf '%s\n' 'usage: wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>] | run <workflow file or name> <commit sha> [--timeout <minutes>]' >&2
+  printf '%s\n' 'usage: wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]' >&2
   exit 2
 fi
