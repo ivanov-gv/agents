@@ -9,6 +9,7 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 - `./install.sh --target <dir> [--claude-rules]`: fallback installer; try it in a scratch directory. `./install.sh --codex-agents` installs the Codex reviewer into `~/.codex/agents`.
 - GitHub commands: `contribute push`, `contribute merge`, `contribute issue`, `contribute token`, `contribute watch`, and `contribute wait-run` (see `contribute-cli`).
 - npm helper: `plugins/agents/skills/contribute-cli/scripts/wait-for.sh` (npm package versions only).
+- Developer measurements and probes: `plugins/agents/skills/developer-subagents/scripts/{scoreboard.sh,dev-availability.sh}`.
 
 ## Hard rules
 

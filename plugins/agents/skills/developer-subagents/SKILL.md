@@ -12,19 +12,16 @@ these rules:
 
 ## Which developer
 
-Score a developer by the time from the first prompt to a result you would approve, including every review round. A
-fast first pass that needs three rounds loses.
-
-1. Use the developers and models the owner names. Without that, check which CLIs work (`claude`, `agy`, `junie`,
-   `opencode`) with a one-line task and measure them on a small real step.
-2. Match the model to the step: small mechanical steps to the smallest fast model (Junie `junie-lite`); steps that need
-   reasoning to a middle model (Antigravity, Gemini 4 Carbon at medium effort; Claude Sonnet). Quota-limited models:
-   read their usage before and after each step and do not start a long step on a nearly spent limit. Claude developers
-   share the lead's own Claude limits.
-3. opencode's free models come and go: check `opencode models` first.
-4. A second model as reviewer on a risky change.
-5. Keep a scoreboard of every step (date, step, tool, model and effort, rounds, minutes, quota, verdict) and re-measure
-   on real work.
+1. Run `scripts/dev-availability.sh` before sessions/long steps. `--models` replaces defaults (unique, in order, max 4
+   parallel); output: call status and redacted `agy` usage.
+2. Follow the user's or project's developer and model preferences, including any provider-diversity rule. Otherwise,
+   choose from the availability result and `scripts/scoreboard.sh summary`, not a ranking prescribed by this skill.
+3. Record every step with `scripts/scoreboard.sh add`, including repository, issue/step, lead harness, developer tool,
+   model, effort, rounds, minutes, quota, verdict and useful notes. Its default file is `~/.agents/scoreboard.tsv`;
+   `AGENTS_SCOREBOARD` selects a shared alternate path.
+4. Compare time to an approved result, including review rounds. Use `summary --repo <owner/name>` and optionally
+   `--since <YYYY-MM-DD>` to compare the relevant work; a fast first pass needing several rounds loses.
+   `migrate` appends; running it twice duplicates rows. `summary` omits verdict-less rows from approval share.
 
 ## How to run
 
