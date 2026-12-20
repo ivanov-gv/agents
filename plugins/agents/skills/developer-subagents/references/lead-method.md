@@ -61,10 +61,10 @@ The judgment around the runner scripts. The skill states the limits; this page e
 ## PRs and the owner
 
 - After every push, put all your open PRs under one monitor using
-  `contribute-cli/scripts/watch-prs.sh`: the required check's result with the names of failed
-  jobs, the review decision, the merge state, and new comments and reviews. Re-arm it when it expires while a PR is
-  open. On a failure, read the failed job's log at once. Merge only with the owner's approval at the current head and
-  the required check green.
+  `contribute watch <pr>... [--check "CI gate"]`: the required check's result with the names of failed jobs, the review
+  decision, the merge state, and new comments and reviews. Re-arm it when it expires while a PR is open. On a failure,
+  read the failed job's log at once. Merge only with the owner's approval at the current head and the required check
+  green.
 - Answer the owner's questions first, then stop: a question is not a go-ahead, and a plain "why?" asks for the
   reasoning, not for a change. Hold a recommendation unless the question shows a real flaw.
 - Decide implementation details from the project's decisions and contracts, and record them in the PR. Ask only about
