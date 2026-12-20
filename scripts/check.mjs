@@ -3138,7 +3138,7 @@ if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
   started_probe_file=\$PROBE_STATE/started-\$probe_id
   touch \"\$active_probe_file\" \"\$started_probe_file\"
   probe_wait_timeout_microseconds=2000000
-  probe_wait_deadline=\$((10#\${EPOCHREALTIME/./} + probe_wait_timeout_microseconds))
+  probe_wait_deadline=\$((\${EPOCHREALTIME//[.,]/} + probe_wait_timeout_microseconds))
   while :; do
     active=0
     for active_probe in \"\$PROBE_STATE\"/active-*; do
@@ -3150,7 +3150,7 @@ if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
     done
     maximum_probe_file=\$PROBE_STATE/maximum-\$active
     touch \"\$maximum_probe_file\"
-    if ((active >= 4 || started >= PROBE_EXPECTED_PROBES || 10#\${EPOCHREALTIME/./} >= probe_wait_deadline)); then
+    if ((active >= 4 || started >= PROBE_EXPECTED_PROBES || \${EPOCHREALTIME//[.,]/} >= probe_wait_deadline)); then
       break
     fi
     sleep 0.01
@@ -3244,8 +3244,9 @@ printf '%s\\n' "\$response"
   } else {
     const concurrentProbeLines = concurrencyResult.stdout.split('\n').filter(line => line.startsWith('opencode/'));
     const concurrentProbeSpecs = concurrentProbeLines.map(line => line.split(' ')[0]);
-    const maximumProbeCounts = fs.readdirSync(concurrencyStateDirectory)
-      .filter(stateFileName => stateFileName.startsWith('maximum-'))
+    const maximumProbeFileNames = fs.readdirSync(concurrencyStateDirectory)
+      .filter(stateFileName => stateFileName.startsWith('maximum-'));
+    const maximumProbeCounts = maximumProbeFileNames
       .map(stateFileName => Number(stateFileName.slice('maximum-'.length)));
     const maximumConcurrentProbes = Math.max(...maximumProbeCounts);
     if (concurrentProbeSpecs.join(' ') !== 'opencode/one opencode/two opencode/three opencode/four opencode/five opencode/six' ||
