@@ -103,6 +103,7 @@ read_claude_versions() {
 
 git_path=$(command -v git 2>/dev/null) || git_path=
 node_path=$(command -v node 2>/dev/null) || node_path=
+bash_path=$(command -v bash 2>/dev/null) || bash_path=
 if [ -z "$git_path" ]; then
   fail_check 'tool git' 'not found'
 else
@@ -132,6 +133,7 @@ else
   if [ -z "$node_path" ]; then
     fail_check 'contribute version' 'node is required to read the installed version'
   else
+    minimum_contribute_version=0.0.7
     contribute_version_result=$(node -e '
       const fs = require("node:fs");
       const contents = fs.readFileSync(process.argv[1]).toString("latin1");
@@ -141,7 +143,7 @@ else
         process.stdout.write("unknown");
       } else {
         const versionParts = parsedVersion.slice(1, 4).map(BigInt);
-        const minimumParts = [0n, 0n, 7n];
+        const minimumParts = process.argv[2].split(".").map(BigInt);
         let comparison = 0;
         for (let index = 0; index < minimumParts.length; index++) {
           if (versionParts[index] !== minimumParts[index]) {
@@ -152,10 +154,10 @@ else
         const isSupported = comparison > 0 || (comparison === 0 && !parsedVersion[4]);
         process.stdout.write(`${isSupported ? "ok" : "old"}:${version}`);
       }
-    ' "$contribute_path" 2>/dev/null)
+    ' "$contribute_path" "$minimum_contribute_version" 2>/dev/null)
     case "$contribute_version_result" in
       ok:*) printf 'ok contribute version: %s\n' "${contribute_version_result#ok:}" ;;
-      old:*) fail_check 'contribute version' "${contribute_version_result#old:} is older than v0.0.7" ;;
+      old:*) fail_check 'contribute version' "${contribute_version_result#old:} is older than v$minimum_contribute_version" ;;
       *) fail_check 'contribute version' 'cannot determine installed version' ;;
     esac
   fi
@@ -177,28 +179,37 @@ if [ ! -f "$author_env" ]; then
   fail_check 'commit identity' "missing file $author_env"
 elif [ -z "$node_path" ]; then
   fail_check 'commit identity' 'node is required to check author.env variables'
+elif [ -z "$bash_path" ]; then
+  fail_check 'commit identity' 'bash is required to check author.env variables'
 else
-  if node -e '
+  expected_names=$(node -e '
     const fs = require("node:fs");
     const path = require("node:path");
-    const examplePath = path.resolve(path.dirname(process.argv[1]), "../../developer-subagents/author.env.example");
+    const scriptDirectory = path.dirname(process.argv[1]);
+    const examplePath = path.resolve(scriptDirectory, "../../developer-subagents/author.env.example");
     const expectedNames = [...fs.readFileSync(examplePath, "utf8").matchAll(/^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)]
       .map(([, name]) => name);
-    const contents = fs.readFileSync(process.argv[2], "utf8");
-    const missingNames = expectedNames.filter(name => {
-      const assignmentPattern = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*(.*?)\\s*$`, "gm");
-      const assignments = [...contents.matchAll(assignmentPattern)];
-      if (!assignments.length) return true;
-      const assignedValue = assignments[assignments.length - 1][1].replace(/\s+#.*$/, "").trim();
-      const emptySingleQuotedValue = assignedValue.length === 2 &&
-        assignedValue.charCodeAt(0) === 39 && assignedValue.charCodeAt(1) === 39;
-      return !assignedValue || emptySingleQuotedValue || assignedValue === "\"\"";
-    });
-    if (!expectedNames.length || missingNames.length) process.exitCode = 1;
-  ' "$0" "$author_env" 2>/dev/null; then
+    process.stdout.write(expectedNames.join(" "));
+  ' "$0" 2>/dev/null)
+  if [ -z "$expected_names" ]; then
+    fail_check 'commit identity' 'cannot read required variables from author.env.example'
+  elif ! missing_names=$(env -i "$bash_path" -c '
+    set -a
+    . "$1" >/dev/null 2>&1
+    missing_names=
+    for required_name in "${@:2}"; do
+      if [ -z "${!required_name}" ]; then
+        [ -z "$missing_names" ] || missing_names="$missing_names, "
+        missing_names="$missing_names$required_name"
+      fi
+    done
+    printf "%s" "$missing_names"
+  ' _ "$author_env" $expected_names 2>/dev/null); then
+    fail_check 'commit identity' 'could not check author.env variables'
+  elif [ -z "$missing_names" ]; then
     printf 'ok commit identity: %s (author.env.example variables set)\n' "$author_env"
   else
-    fail_check 'commit identity' 'missing required variables from author.env.example'
+    fail_check 'commit identity' "empty or missing $missing_names"
   fi
 fi
 

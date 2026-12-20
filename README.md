@@ -19,7 +19,7 @@ After a release, update the native marketplace install with `/plugin marketplace
 
 For local developer harnesses, run `./install.sh --developers` from a checkout of the release. It refreshes Junie's plugin copy, installs Antigravity from committed `HEAD`, and updates the Codex reviewer. Commit the release first so Antigravity archives the intended version; set `JUNIE_HOME` to override Junie's default `~/.junie` root. `--junie` replaces the files of an already-added Junie marketplace copy (`github-ivanov-gv-agents` in `~/.junie/extensions/marketplaces.json`); it does not register a marketplace. To install only one, use `./install.sh --junie`, `./install.sh --antigravity`, or `./install.sh --codex-agents`.
 
-`plugins/agents/skills/project-setup/scripts/doctor.sh` checks installed harness versions, the author identity file, `git`, `node`, `gh`, `jq`, and `contribute` (v0.0.7 or later with an app token). It reports available developer CLIs, Playwright browsers and Docker; missing optional tools warn, while at least one developer CLI is required. Run its `./install.sh` repair commands from the repository root.
+`plugins/agents/skills/project-setup/scripts/doctor.sh` checks the machine; see [project-setup](plugins/agents/skills/project-setup/SKILL.md).
 
 Developer runner controls and commit-message handling: [developer-subagents](plugins/agents/skills/developer-subagents/SKILL.md).
 

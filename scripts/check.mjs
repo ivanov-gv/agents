@@ -1821,7 +1821,7 @@ try {
   };
   const doctorToolPaths = new Map([
     ['node', process.execPath],
-    ...['git', 'sort', 'tail', 'timeout'].map(executableName => [executableName, findExecutable(executableName)]),
+    ...['bash', 'env', 'git', 'sort', 'tail', 'timeout'].map(executableName => [executableName, findExecutable(executableName)]),
   ]);
   let doctorToolsReady = true;
   for (const [executableName, executablePath] of doctorToolPaths) {
@@ -1942,11 +1942,33 @@ printf '%s\\n' \
         !missingAuthorEnvRun.stdout.includes(`fail commit identity: missing file ${missingAuthorEnvPath}`)) {
       fail(`doctor missing-author-file fixture must fail: ${missingAuthorEnvRun.error ?? `exit ${missingAuthorEnvRun.status}: ${missingAuthorEnvRun.stdout.trim()} ${missingAuthorEnvRun.stderr.trim()}`}`);
     }
-    fs.writeFileSync(doctorAuthorEnvPath, 'export GIT_AUTHOR_NAME="Fixture bot"\n');
-    const incompleteAuthorEnvRun = runDoctor(doctorDeveloperDirectory);
-    if (incompleteAuthorEnvRun.error || incompleteAuthorEnvRun.status !== 1 ||
-        !incompleteAuthorEnvRun.stdout.includes('fail commit identity: missing required variables from author.env.example')) {
-      fail(`doctor incomplete-author-file fixture must fail: ${incompleteAuthorEnvRun.error ?? `exit ${incompleteAuthorEnvRun.status}: ${incompleteAuthorEnvRun.stdout.trim()} ${incompleteAuthorEnvRun.stderr.trim()}`}`);
+    fs.writeFileSync(doctorAuthorEnvPath, [
+      "export GIT_AUTHOR_NAME='Fixture bot' GIT_AUTHOR_EMAIL='fixture-author@example.com'",
+      "export GIT_COMMITTER_NAME='Fixture bot' GIT_COMMITTER_EMAIL='fixture-committer@example.com'",
+      '',
+    ].join('\n'));
+    const multilineAuthorEnvRun = runDoctor(doctorDeveloperDirectory);
+    if (multilineAuthorEnvRun.error || multilineAuthorEnvRun.status !== 0 ||
+        !multilineAuthorEnvRun.stdout.includes(`ok commit identity: ${doctorAuthorEnvPath} (author.env.example variables set)`) ||
+        multilineAuthorEnvRun.stdout.includes('Fixture bot') ||
+        multilineAuthorEnvRun.stdout.includes('fixture-author@example.com') ||
+        multilineAuthorEnvRun.stdout.includes('fixture-committer@example.com')) {
+      fail(`doctor multiline-author-file fixture must pass without printing identity values: ${multilineAuthorEnvRun.error ?? `exit ${multilineAuthorEnvRun.status}: ${multilineAuthorEnvRun.stdout.trim()} ${multilineAuthorEnvRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(doctorAuthorEnvPath, [
+      "export GIT_AUTHOR_NAME='Fixture bot' GIT_AUTHOR_EMAIL=''",
+      "export GIT_COMMITTER_NAME='Fixture bot' GIT_COMMITTER_EMAIL='fixture-committer@example.com'",
+      '',
+    ].join('\n'));
+    const emptyAuthorEmailRun = runDoctor(doctorDeveloperDirectory);
+    if (emptyAuthorEmailRun.error || emptyAuthorEmailRun.status !== 1 ||
+        !emptyAuthorEmailRun.stdout.includes('fail commit identity: empty or missing GIT_AUTHOR_EMAIL') ||
+        emptyAuthorEmailRun.stdout.includes('Fixture bot') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_AUTHOR_NAME') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_COMMITTER_NAME') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_COMMITTER_EMAIL') ||
+        emptyAuthorEmailRun.stdout.includes('fixture-committer@example.com')) {
+      fail(`doctor empty-author-variable fixture must name only GIT_AUTHOR_EMAIL: ${emptyAuthorEmailRun.error ?? `exit ${emptyAuthorEmailRun.status}: ${emptyAuthorEmailRun.stdout.trim()} ${emptyAuthorEmailRun.stderr.trim()}`}`);
     }
     fs.copyFileSync(authorEnvExamplePath, doctorAuthorEnvPath);
 
@@ -2491,6 +2513,10 @@ try {
   fs.mkdirSync(hookWorktree);
   fs.mkdirSync(gateTemporaryDirectory);
   fs.mkdirSync(sessionHookToolsDirectory);
+  const sessionAuthorName = 'fixture-app[bot]';
+  const sessionAppName = sessionAuthorName.slice(0, -'[bot]'.length);
+  const sessionAuthorEnvPath = path.join(hookFixtureDirectory, 'author.env');
+  fs.writeFileSync(sessionAuthorEnvPath, `export GIT_AUTHOR_NAME='${sessionAuthorName}'\n`);
   const hookGitInit = spawnSync('git', ['init', '--quiet', hookWorktree], {encoding: 'utf8'});
   if (hookGitInit.error || hookGitInit.status !== 0) {
     fail(`hook fixtures could not initialize a scratch git worktree: ${hookGitInit.error ?? hookGitInit.stderr}`);
@@ -2721,6 +2747,10 @@ printf '%s\\n' \
       fs.chmodSync(diskStubPath, 0o755);
       const ghStubPath = path.join(sessionHookToolsDirectory, 'gh');
       fs.writeFileSync(ghStubPath, `#!/bin/sh
+if [ "$5" != '--app' ] || [ "$6" != "$SESSION_EXPECTED_APP_NAME" ]; then
+  printf 'expected gh --app %s\\n' "$SESSION_EXPECTED_APP_NAME" >&2
+  exit 2
+fi
 printf '%s\\n' "$*" > "$SESSION_GH_ARGS_PATH"
 if [ "$SESSION_GH_FAIL" = 1 ]; then
   printf '%s\\n' 'fixture GitHub failure' >&2
@@ -2738,7 +2768,9 @@ printf '%s\\n' "$SESSION_PULL_REQUESTS"
       const ghArgumentsPath = path.join(hookFixtureDirectory, 'gh-arguments.log');
       const sessionHookEnvironment = {
         PATH: [sessionHookToolsDirectory, process.env.PATH].join(path.delimiter),
+        AGENTS_AUTHOR_ENV: sessionAuthorEnvPath,
         SESSION_GH_ARGS_PATH: ghArgumentsPath,
+        SESSION_EXPECTED_APP_NAME: sessionAppName,
         SESSION_PULL_REQUESTS: JSON.stringify([sessionPullRequest]),
       };
       const sessionStartPayload = {cwd: hookWorktree, hook_event_name: 'SessionStart', source: 'startup'};
@@ -2754,7 +2786,7 @@ printf '%s\\n' "$SESSION_PULL_REQUESTS"
       }
       if (!fs.existsSync(ghArgumentsPath) ||
           fs.readFileSync(ghArgumentsPath, 'utf8').trim() !==
-            'pr list --state open --author ai-contributor-helper --json number,title,reviewDecision,url --limit 1000') {
+            `pr list --state open --app ${sessionAppName} --json number,title,reviewDecision,url --limit 1000`) {
         fail('session-check fixture must query the current repository for app-authored open PR review decisions');
       }
       const emptyPullRequestCheck = runHook('session-check.mjs', sessionStartPayload, {
@@ -2765,6 +2797,24 @@ printf '%s\\n' "$SESSION_PULL_REQUESTS"
           !emptyPullRequestCheck.stdout.includes('session check: app-authored open PRs: none') ||
           !emptyPullRequestCheck.stdout.includes('run dev-availability.sh before the first developer run')) {
         fail(`session-check empty-PR fixture must report none and retain the reminder: ${emptyPullRequestCheck.error ?? `exit ${emptyPullRequestCheck.status}: ${emptyPullRequestCheck.stdout.trim()} ${emptyPullRequestCheck.stderr.trim()}`}`);
+      }
+      const missingIdentityCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        AGENTS_AUTHOR_ENV: path.join(hookFixtureDirectory, 'missing-author.env'),
+      });
+      if (missingIdentityCheck.error || missingIdentityCheck.status !== 0 || missingIdentityCheck.stderr !== '' ||
+          !missingIdentityCheck.stdout.includes('session check: open app PRs skipped (no bot identity)')) {
+        fail(`session-check missing-author-file fixture must skip only app PRs: ${missingIdentityCheck.error ?? `exit ${missingIdentityCheck.status}: ${missingIdentityCheck.stdout.trim()} ${missingIdentityCheck.stderr.trim()}`}`);
+      }
+      const nonBotAuthorEnvPath = path.join(hookFixtureDirectory, 'non-bot-author.env');
+      fs.writeFileSync(nonBotAuthorEnvPath, "export GIT_AUTHOR_NAME='Fixture identity'\n");
+      const nonBotIdentityCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        AGENTS_AUTHOR_ENV: nonBotAuthorEnvPath,
+      });
+      if (nonBotIdentityCheck.error || nonBotIdentityCheck.status !== 0 || nonBotIdentityCheck.stderr !== '' ||
+          !nonBotIdentityCheck.stdout.includes('session check: open app PRs skipped (no bot identity)')) {
+        fail(`session-check non-bot identity fixture must skip only app PRs: ${nonBotIdentityCheck.error ?? `exit ${nonBotIdentityCheck.status}: ${nonBotIdentityCheck.stdout.trim()} ${nonBotIdentityCheck.stderr.trim()}`}`);
       }
       const ignoredSessionCheck = runHook('session-check.mjs', {...sessionStartPayload, source: 'compact'}, sessionHookEnvironment);
       assertHookAllowed(ignoredSessionCheck, 'session-check ignores compact SessionStart');
@@ -2777,10 +2827,10 @@ printf '%s\\n' "$SESSION_PULL_REQUESTS"
         SESSION_GH_FAIL: '1',
       });
       if (failedSessionCheck.error || failedSessionCheck.status !== 0 || failedSessionCheck.stderr !== '' ||
-          failedSessionCheck.stdout.trim().split('\n').length !== 1 ||
-          !failedSessionCheck.stdout.startsWith('session check: skipped') ||
-          failedSessionCheck.stdout.includes('memory available')) {
-        fail(`session-check gh failure fixture must skip once and exit 0: ${failedSessionCheck.error ?? `exit ${failedSessionCheck.status}: ${failedSessionCheck.stdout.trim()} ${failedSessionCheck.stderr.trim()}`}`);
+          !failedSessionCheck.stdout.includes('session check: memory available 2.0 GiB') ||
+          !failedSessionCheck.stdout.includes('session check: disk available 4.0 GiB') ||
+          !failedSessionCheck.stdout.includes('session check: open app PRs skipped (gh failed)')) {
+        fail(`session-check gh failure fixture must retain memory and disk lines and skip only app PRs: ${failedSessionCheck.error ?? `exit ${failedSessionCheck.status}: ${failedSessionCheck.stdout.trim()} ${failedSessionCheck.stderr.trim()}`}`);
       }
     }
   }
