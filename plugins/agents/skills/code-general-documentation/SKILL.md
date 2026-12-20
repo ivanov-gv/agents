@@ -5,7 +5,62 @@ description: How to write README.md, AGENTS.md/CLAUDE.md, docs/ and wiki pages f
 
 # Documentation
 
-## Any document for humans
+## Rules
+
+- **DOC-1** Take the parts and their order from the subject: steps of a journey, stages of work, components from small to large.
+  Do not force one template on different subjects.
+- **DOC-2** Explain outcomes, not history: no dated paragraphs, timelines or "later" stories. An incident keeps what happened
+  and the rule it led to. Keep a date only when it is the fact itself.
+- **DOC-3** Before writing a new document that holds product decisions, show the owner the headings in order and the idea behind
+  them. A wrong split is cheap to fix in a list of headings.
+- **DOC-4** Write for humans who have never seen the project before.
+- **DOC-5** Include diagrams, examples, and links to external resources where helpful.
+- **DOC-6** Keep sections self-contained — a reader should be able to understand a section without reading the entire document.
+- **DOC-7** Do not duplicate code or configuration that can be found in the source. Reference file paths instead.
+- **DOC-8** The root AGENTS.md is a short map, about 60–100 lines. In a repository without code, such as a wiki, follow the steps of
+  the work instead of this list, and keep the hard rules:
+- **DOC-9** **Repo map** — Top-level directories, what each owns, and which rules apply there.
+- **DOC-10** **Commands** — The exact setup, verify, test, and build commands. Agents must not invent others.
+- **DOC-11** **Hard rules** — The few must-follow constraints, each with its reason (e.g. never edit generated files; never skip
+  or weaken a failing test).
+- **DOC-12** **Routing** — "When changing X, read docs/X.md first." Point to knowledge; do not paste it.
+- **DOC-13** Do not put general, cross-project conventions in project instructions. Personal conventions come from this plugin;
+  project language rules live in `docs/engineering/<lang>.md`. Claude gets them through `.claude/rules` with `paths`;
+  Codex through links from the root AGENTS.md. Check compliance with a reviewer agent and enforce with linters, git
+  hooks and CI; an agent hook is an extra layer, never the only check.
+- **DOC-14** Never copy a rule into nested AGENTS.md files. A session started in a subdirectory still loads the root file, so a
+  rule for the whole repository goes there as one summary line and a link. State it once. A nested AGENTS.md holds only
+  what is different about that directory; add one only when something is. No import or "see the root" line is needed.
+- **DOC-15** A link is not delivery: Codex sees the text only if the agent opens it. Inline what must always hold in the hard
+  rules, within the size limit, or make it a check.
+- **DOC-16** Prefer enforcement over prose: if a rule can be a linter, test, or CI check, make it one and delete the sentence.
+- **DOC-17** Do not generate AGENTS.md wholesale with an LLM: generated files made agents worse
+  ([evidence](references/agent-instructions.md#evidence)). An agent may draft one only if the owner decides each
+  rule and edits the text.
+- **DOC-18** Be concise — every line consumes context window. Prefer terse rules to verbose explanations.
+- **DOC-19** Be prescriptive — write rules the agent can follow mechanically ("use X", "never do Y"), not vague advice
+  ("consider using X").
+- **DOC-20** Include code examples for patterns that are hard to describe in words.
+- **DOC-21** Do not repeat information that is obvious from the code itself (e.g. listing every file). Inner directory layouts and
+  vocabulary belong in the README or the code; a suppression policy belongs in the linter's config.
+- **DOC-22** Add a line only if an agent would get something wrong without it and no check catches it. If one rule change touches
+  several AGENTS.md files, the rule is in the wrong place.
+- **DOC-23** Keep one source for each rule. Generate a copy only when a tool requires its own format (`paths` frontmatter), check
+  it for drift, and never generate into AGENTS.md. Do not write metadata nothing reads, such as content hashes.
+- **DOC-24** A new rule replaces what it contradicts: search the existing guidelines and fix the older wording in the same change.
+- **DOC-25** Say exactly what enforces a rule: name the check and what it misses. A rule only a reviewer reads is reviewed, not
+  enforced.
+- **DOC-26** Verify loading instead of assuming it: run `codex debug prompt-input` from a subdirectory; Claude Code reports
+  `AGENTS.md loaded: …` at session start.
+- **DOC-27** Never commit `AGENTS.override.md` or personal settings (`CLAUDE.local.md`, `.claude/settings.local.json`).
+- **DOC-28** One concept per file, linked with ordinary relative Markdown links; keep a docs index.
+- **DOC-29** Keep each fact in one place and link to it instead of duplicating it.
+- **DOC-30** Update docs in the same change as the behavior they describe. Outdated instructions are worse than no instructions.
+- **DOC-31** An instruction to update docs is not a check: add a link check to CI so routes and links keep resolving.
+
+## Background
+
+### DOC-1: any document for humans
 
 This covers README.md, docs/ and wiki pages. Show the idea, then expand it, like zooming in on a map. A reader can stop
 at any point and still have the whole picture.
@@ -17,16 +72,7 @@ at any point and still have the whole picture.
    check, a limit).
 5. **Exceptions and edge cases** go last, inside their part.
 
-Rules:
-
-- Take the parts and their order from the subject: steps of a journey, stages of work, components from small to large.
-  Do not force one template on different subjects.
-- Explain outcomes, not history: no dated paragraphs, timelines or "later" stories. An incident keeps what happened
-  and the rule it led to. Keep a date only when it is the fact itself.
-- Before writing a new document that holds product decisions, show the owner the headings in order and the idea behind
-  them. A wrong split is cheap to fix in a list of headings.
-
-## README.md (for humans)
+### DOC-4: README.md
 
 README is the entry point for anyone reading the project. A typical structure, to adapt to the project:
 
@@ -38,63 +84,8 @@ README is the entry point for anyone reading the project. A typical structure, t
    non-obvious design decisions.
 5. **Ways to improve** — Known limitations and future directions.
 
-Guidelines:
-
-- Write for humans who have never seen the project before.
-- Include diagrams, examples, and links to external resources where helpful.
-- Keep sections self-contained — a reader should be able to understand a section without reading the entire document.
-- Do not duplicate code or configuration that can be found in the source. Reference file paths instead.
-
-## AGENTS.md (for AI agents)
+### DOC-8: AGENTS.md
 
 AGENTS.md is the canonical entry point for coding agents: Codex reads it natively and Claude Code reads it as project
 instructions. If a `CLAUDE.md` is needed, it contains only `@AGENTS.md` plus Claude-only notes. Background on loading
 and evidence: [agent instructions](references/agent-instructions.md).
-
-The root AGENTS.md is a short map, about 60–100 lines. In a repository without code, such as a wiki, follow the steps of
-the work instead of this list, and keep the hard rules:
-
-1. **Repo map** — Top-level directories, what each owns, and which rules apply there.
-2. **Commands** — The exact setup, verify, test, and build commands. Agents must not invent others.
-3. **Hard rules** — The few must-follow constraints, each with its reason (e.g. never edit generated files; never skip
-   or weaken a failing test).
-4. **Routing** — "When changing X, read docs/X.md first." Point to knowledge; do not paste it.
-
-Rules:
-
-- Do not put general, cross-project conventions in project instructions. Personal conventions come from this plugin;
-  project language rules live in `docs/engineering/<lang>.md`. Claude gets them through `.claude/rules` with `paths`;
-  Codex through links from the root AGENTS.md. Check compliance with a reviewer agent and enforce with linters, git
-  hooks and CI; an agent hook is an extra layer, never the only check.
-- Never copy a rule into nested AGENTS.md files. A session started in a subdirectory still loads the root file, so a
-  rule for the whole repository goes there as one summary line and a link. State it once. A nested AGENTS.md holds only
-  what is different about that directory; add one only when something is. No import or "see the root" line is needed.
-- A link is not delivery: Codex sees the text only if the agent opens it. Inline what must always hold in the hard
-  rules, within the size limit, or make it a check.
-- Prefer enforcement over prose: if a rule can be a linter, test, or CI check, make it one and delete the sentence.
-- Do not generate AGENTS.md wholesale with an LLM: generated files made agents worse
-  ([evidence](references/agent-instructions.md#evidence)). An agent may draft one only if the owner decides each
-  rule and edits the text.
-- Be concise — every line consumes context window. Prefer terse rules to verbose explanations.
-- Be prescriptive — write rules the agent can follow mechanically ("use X", "never do Y"), not vague advice
-  ("consider using X").
-- Include code examples for patterns that are hard to describe in words.
-- Do not repeat information that is obvious from the code itself (e.g. listing every file). Inner directory layouts and
-  vocabulary belong in the README or the code; a suppression policy belongs in the linter's config.
-- Add a line only if an agent would get something wrong without it and no check catches it. If one rule change touches
-  several AGENTS.md files, the rule is in the wrong place.
-- Keep one source for each rule. Generate a copy only when a tool requires its own format (`paths` frontmatter), check
-  it for drift, and never generate into AGENTS.md. Do not write metadata nothing reads, such as content hashes.
-- A new rule replaces what it contradicts: search the existing guidelines and fix the older wording in the same change.
-- Say exactly what enforces a rule: name the check and what it misses. A rule only a reviewer reads is reviewed, not
-  enforced.
-- Verify loading instead of assuming it: run `codex debug prompt-input` from a subdirectory; Claude Code reports
-  `AGENTS.md loaded: …` at session start.
-- Never commit `AGENTS.override.md` or personal settings (`CLAUDE.local.md`, `.claude/settings.local.json`).
-
-## docs/ (knowledge)
-
-- One concept per file, linked with ordinary relative Markdown links; keep a docs index.
-- Keep each fact in one place and link to it instead of duplicating it.
-- Update docs in the same change as the behavior they describe. Outdated instructions are worse than no instructions.
-- An instruction to update docs is not a check: add a link check to CI so routes and links keep resolving.

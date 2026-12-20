@@ -399,9 +399,18 @@ const selectRulesFixtures = [
   },
   {
     name: 'skill without Rules section',
-    args: ['cicd-general'],
+    args: ['code-general-optimisation'],
     status: 0,
-    check: result => result.stdout.includes('# CI/CD pipeline rules') ? '' : 'output must include the skill body after frontmatter',
+    check: result => result.stdout.includes('# Your algorithm') ? '' : 'output must include the skill body after frontmatter',
+  },
+  {
+    name: 'skill with Rules section',
+    args: ['--rules-only', 'cicd-general', 'cicd-github', 'code-general-documentation'],
+    status: 0,
+    check: result => result.stdout.startsWith('- **CICD-1**') &&
+      result.stdout.includes('- **GHA-35**') && result.stdout.includes('- **DOC-31**') &&
+      !result.stdout.includes('# CI/CD pipeline rules')
+      ? '' : 'output must contain only the three skills\' rules',
   },
   {
     name: 'unknown skill',
