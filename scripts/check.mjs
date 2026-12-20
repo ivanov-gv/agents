@@ -3133,19 +3133,36 @@ if [[ \"\${PROBE_HANG:-}\" == \"\$model\" ]]; then
 fi
 if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
   while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
-  active=0
-  maximum=0
-  [[ -f \"\$PROBE_STATE/active\" ]] && read -r active < \"\$PROBE_STATE/active\"
-  [[ -f \"\$PROBE_STATE/maximum\" ]] && read -r maximum < \"\$PROBE_STATE/maximum\"
-  active=\$((active + 1))
-  ((active > maximum)) && maximum=\$active
-  printf '%s\\n' \"\$active\" > \"\$PROBE_STATE/active\"
-  printf '%s\\n' \"\$maximum\" > \"\$PROBE_STATE/maximum\"
+  probe_id=\$BASHPID
+  active_probe_file=\$PROBE_STATE/active-\$probe_id
+  started_probe_file=\$PROBE_STATE/started-\$probe_id
+  touch \"\$active_probe_file\" \"\$started_probe_file\"
   rmdir \"\$PROBE_STATE/lock\"
-  sleep 0.3
+  probe_wait_timeout_microseconds=2000000
+  probe_wait_deadline=\$((10#\${EPOCHREALTIME/./} + probe_wait_timeout_microseconds))
+  while :; do
+    while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
+    active=0
+    for active_probe in \"\$PROBE_STATE\"/active-*; do
+      [[ -f \"\$active_probe\" ]] && ((active += 1))
+    done
+    started=0
+    for started_probe in \"\$PROBE_STATE\"/started-*; do
+      [[ -f \"\$started_probe\" ]] && ((started += 1))
+    done
+    maximum_probe_file=\$PROBE_STATE/maximum-\$active
+    touch \"\$maximum_probe_file\"
+    rmdir \"\$PROBE_STATE/lock\"
+    if ((active >= 4 || started >= PROBE_EXPECTED_PROBES || 10#\${EPOCHREALTIME/./} >= probe_wait_deadline)); then
+      break
+    fi
+    sleep 0.01
+  done
+  if ((active >= 4 && started < PROBE_EXPECTED_PROBES)); then
+    sleep 0.5
+  fi
   while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
-  read -r active < \"\$PROBE_STATE/active\"
-  printf '%s\\n' \"\$((active - 1))\" > \"\$PROBE_STATE/active\"
+  rm -- \"\$active_probe_file\"
   rmdir \"\$PROBE_STATE/lock\"
 fi
 model_slug=\${model//[^[:alnum:]]/_}
@@ -3216,9 +3233,15 @@ printf '%s\\n' "\$response"
   const concurrencyStateDirectory = path.join(developerSubagentsFixtureDirectory, 'probe-concurrency');
   fs.mkdirSync(concurrencyStateDirectory);
   const concurrencyModels = 'opencode/one opencode/two opencode/three opencode/four opencode/five opencode/six opencode/two';
+  const expectedConcurrencyProbes = new Set(concurrencyModels.split(' ')).size;
   const concurrencyResult = spawnSync('bash', [availabilityScript, '--models', concurrencyModels], {
     encoding: 'utf8',
-    env: {...availabilityEnvironment, PROBE_TRACK_CONCURRENCY: '1', PROBE_STATE: concurrencyStateDirectory},
+    env: {
+      ...availabilityEnvironment,
+      PROBE_TRACK_CONCURRENCY: '1',
+      PROBE_STATE: concurrencyStateDirectory,
+      PROBE_EXPECTED_PROBES: String(expectedConcurrencyProbes),
+    },
     timeout: 15000,
   });
   if (concurrencyResult.error || concurrencyResult.status !== 0) {
@@ -3226,7 +3249,10 @@ printf '%s\\n' "\$response"
   } else {
     const concurrentProbeLines = concurrencyResult.stdout.split('\n').filter(line => line.startsWith('opencode/'));
     const concurrentProbeSpecs = concurrentProbeLines.map(line => line.split(' ')[0]);
-    const maximumConcurrentProbes = Number(fs.readFileSync(path.join(concurrencyStateDirectory, 'maximum'), 'utf8'));
+    const maximumProbeCounts = fs.readdirSync(concurrencyStateDirectory)
+      .filter(stateFileName => stateFileName.startsWith('maximum-'))
+      .map(stateFileName => Number(stateFileName.slice('maximum-'.length)));
+    const maximumConcurrentProbes = Math.max(...maximumProbeCounts);
     if (concurrentProbeSpecs.join(' ') !== 'opencode/one opencode/two opencode/three opencode/four opencode/five opencode/six' ||
         maximumConcurrentProbes < 2 || maximumConcurrentProbes > 4) {
       fail(`dev-availability must run at most four probes concurrently, deduplicate, and print in input order: max=${maximumConcurrentProbes}, ${concurrencyResult.stdout.trim()}`);
