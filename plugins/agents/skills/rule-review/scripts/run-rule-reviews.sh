@@ -1,10 +1,37 @@
 #!/bin/sh
 set -u
 
-if [ "$#" -ne 2 ]; then
-  printf 'Usage: %s <worktree> <base>\n' "$0" >&2
+usage() {
+  printf 'Usage: %s [--issue <file>] [--stack-note <file>] <worktree> <base>\n' "$0" >&2
   exit 2
-fi
+}
+
+issue_file=${RULE_REVIEW_ISSUE:-}
+stack_note_file=${RULE_REVIEW_STACK_NOTE:-}
+positional_count=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --issue|--stack-note)
+      [ "$#" -ge 2 ] || usage
+      if [ "$1" = --issue ]; then issue_file=$2; else stack_note_file=$2; fi
+      shift 2
+      ;;
+    -*) usage ;;
+    *)
+      positional_count=$((positional_count + 1))
+      if [ "$positional_count" -eq 1 ]; then worktree=$1; else base=$1; fi
+      shift
+      ;;
+  esac
+done
+[ "$positional_count" -eq 2 ] || usage
+
+for context_file in "$issue_file" "$stack_note_file"; do
+  if [ -n "$context_file" ] && [ ! -f "$context_file" ]; then
+    printf 'Context file not found: %s\n' "$context_file" >&2
+    exit 2
+  fi
+done
 
 reviewer_limit=${REVIEWER_LIMIT:-4}
 case "$reviewer_limit" in
@@ -18,8 +45,6 @@ if [ "$reviewer_limit" -le 0 ]; then
   exit 2
 fi
 
-worktree=$1
-base=$2
 script_dir=$(cd "$(dirname "$0")" && pwd) || exit 1
 rule_review_dir=$(cd "$script_dir/.." && pwd) || exit 1
 rule_review_skill="$rule_review_dir/SKILL.md"
@@ -172,6 +197,18 @@ while IFS= read -r reviewer; do
   fi
 
   task="Review the change in $run_directory/review.diff (changed files in $run_directory/changed.txt) against your rule list. Write the findings to $run_directory/$reviewer.findings.json as the rule-review skill describes."
+  if [ -n "$issue_file" ]; then
+    task="$task
+
+Issue text (the stated scope):
+$(cat "$issue_file")"
+  fi
+  if [ -n "$stack_note_file" ]; then
+    task="$task
+
+Stack note (later branches of the stack that handle other findings):
+$(cat "$stack_note_file")"
+  fi
   # --model junie-lite is the smallest model, because reviewers run in parallel.
   junie --skip-update-check --model junie-lite --ide-guidelines "$rules_file" \
     --project "$worktree" --task "$task" > "$run_directory/$reviewer.log" 2>&1 &

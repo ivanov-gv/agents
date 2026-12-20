@@ -1297,9 +1297,13 @@ try {
         const stub = `#!/bin/sh
 set -u
 rules_file=
+task=
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --ide-guidelines ]; then
     rules_file=$2
+    shift 2
+  elif [ "$1" = --task ]; then
+    task=$2
     shift 2
   else
     shift
@@ -1308,6 +1312,7 @@ done
 reviewer=$(basename "$rules_file" .rules.md)
 run_directory=$(dirname "$rules_file")
 printf '%s\\n' "$reviewer" >> "$RULE_REVIEW_STARTS"
+printf '%s\\n' "$task" > "$run_directory/$reviewer.task.txt"
 if [ "$reviewer" = "$RULE_REVIEW_MISSING_REVIEWER" ]; then
   :
 elif [ "$reviewer" = "$RULE_REVIEW_INVALID_REVIEWER" ]; then
@@ -1364,6 +1369,34 @@ fi
           const startedReviewers = fs.readFileSync(startsFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).sort();
           return {result, runDirectory, startedReviewers};
         };
+
+        const issueFile = path.join(ruleReviewFixtureDirectory, 'issue.txt');
+        const stackNoteFile = path.join(ruleReviewFixtureDirectory, 'stack-note.txt');
+        fs.writeFileSync(issueFile, 'ISSUE-MARKER only section 3 is in scope\n');
+        fs.writeFileSync(stackNoteFile, 'STACK-MARKER branch 5c handles docs\n');
+        const contextRun = spawnSync(ruleReviewScript, ['--issue', issueFile, '--stack-note', stackNoteFile, worktree, baseRef], {
+          cwd: ruleReviewFixtureDirectory,
+          encoding: 'utf8',
+          env: {...process.env, AGENTS_LOG_DIR: logDirectory, PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+            RULE_REVIEW_COMMIT_REVIEWER: '', RULE_REVIEW_INVALID_REVIEWER: '', RULE_REVIEW_MISSING_REVIEWER: '',
+            RULE_REVIEW_MODIFY_REVIEWER: '', RULE_REVIEW_NON_ARRAY_REVIEWER: '',
+            RULE_REVIEW_STARTS: startsFile, RULE_REVIEW_WORKTREE: worktree},
+        });
+        const contextRunDirectory = path.join(logDirectory, fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort().pop() ?? '');
+        const contextTaskPath = path.join(contextRunDirectory, 'project.task.txt');
+        const contextTask = fs.existsSync(contextTaskPath) ? fs.readFileSync(contextTaskPath, 'utf8') : '';
+        if (contextRun.error || contextRun.status !== 0 || !contextTask.includes('Issue text') || !contextTask.includes('ISSUE-MARKER only section 3') ||
+            !contextTask.includes('Stack note') || !contextTask.includes('STACK-MARKER branch 5c handles docs')) {
+          fail(`rule-review fixture "issue and stack note" must put both, labelled, into the reviewer prompt: ${contextRun.error ?? contextRun.stderr}\n${contextTask}`);
+        }
+        const missingIssueRun = spawnSync(ruleReviewScript, ['--issue', path.join(ruleReviewFixtureDirectory, 'no-such-issue.txt'), worktree, baseRef], {
+          cwd: ruleReviewFixtureDirectory,
+          encoding: 'utf8',
+          env: {...process.env, AGENTS_LOG_DIR: logDirectory, PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`},
+        });
+        if (missingIssueRun.error || missingIssueRun.status !== 2 || !missingIssueRun.stderr.includes('no-such-issue.txt')) {
+          fail(`rule-review fixture "missing issue file" must exit 2 naming the path: ${missingIssueRun.error ?? missingIssueRun.stderr}`);
+        }
 
         const headRef = runFixtureGit(['rev-parse', 'HEAD']).stdout.trim();
         const missingJunieRun = runRuleReview('invalid-base', {withoutJunie: true});

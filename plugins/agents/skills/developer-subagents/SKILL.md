@@ -60,7 +60,7 @@ limits.
 - One commit per step. Review it as soon as it lands, before the next step starts.
 - At the deadline, review and resume with a smaller brief.
 - When a developer stops mid-step (quota, crash), commit or stash its work, then re-split what is left. Handing "the
-  rest" to the next developer as one step repeats the mistake.
+  rest" on as one step repeats the mistake.
 
 ## Write the task
 
@@ -70,7 +70,7 @@ limits.
 - Require fixtures copied from real records, preserving their shape and fields.
 - Require each behavior-changing step to run one check on real data or the real artifact before commit (a browser for
   UI); require the report to name the check and result.
-- Name the project's own fast test command, not a file glob that may include browser tests.
+- Name the project's own fast test command, not a glob that may include browser tests.
 - Say "commit, do not push", with the exact subject, body and allowed trailers; never add excluded trailers.
 - Point to the project's AGENTS.md and guidelines.
 - For a line budget, specify editable lines; do not shorten other rules to make room.
@@ -97,7 +97,8 @@ limits.
 
 ## Recurring faults to look for
 
-- Failure proofs must fail on a behavioral assertion; "module not found" is a setup failure, not proof.
+- Failure proofs must fail on a behavioral assertion, not "module not found" (a setup failure).
+- Failure proofs skipped or called "implicit".
 - A test copies data instead of asserting behavior or a rule, unless the brief asks for a snapshot.
 - Inverted conditions; silent defaults pointing at production.
 - Other rules shortened or deleted to fit a line budget.
