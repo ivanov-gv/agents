@@ -3132,16 +3132,14 @@ if [[ \"\${PROBE_HANG:-}\" == \"\$model\" ]]; then
   wait
 fi
 if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
-  while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
+  # Per-process files need no lock; mkdir is not atomic in every coreutils.
   probe_id=\$BASHPID
   active_probe_file=\$PROBE_STATE/active-\$probe_id
   started_probe_file=\$PROBE_STATE/started-\$probe_id
   touch \"\$active_probe_file\" \"\$started_probe_file\"
-  rmdir \"\$PROBE_STATE/lock\"
   probe_wait_timeout_microseconds=2000000
   probe_wait_deadline=\$((10#\${EPOCHREALTIME/./} + probe_wait_timeout_microseconds))
   while :; do
-    while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
     active=0
     for active_probe in \"\$PROBE_STATE\"/active-*; do
       [[ -f \"\$active_probe\" ]] && ((active += 1))
@@ -3152,7 +3150,6 @@ if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
     done
     maximum_probe_file=\$PROBE_STATE/maximum-\$active
     touch \"\$maximum_probe_file\"
-    rmdir \"\$PROBE_STATE/lock\"
     if ((active >= 4 || started >= PROBE_EXPECTED_PROBES || 10#\${EPOCHREALTIME/./} >= probe_wait_deadline)); then
       break
     fi
@@ -3161,9 +3158,7 @@ if [[ \"\${PROBE_TRACK_CONCURRENCY:-0}\" == 1 ]]; then
   if ((active >= 4 && started < PROBE_EXPECTED_PROBES)); then
     sleep 0.5
   fi
-  while ! mkdir \"\$PROBE_STATE/lock\" 2>/dev/null; do sleep 0.01; done
   rm -- \"\$active_probe_file\"
-  rmdir \"\$PROBE_STATE/lock\"
 fi
 model_slug=\${model//[^[:alnum:]]/_}
 response_name="PROBE_RESPONSE_\${tool}_\${model_slug}"
