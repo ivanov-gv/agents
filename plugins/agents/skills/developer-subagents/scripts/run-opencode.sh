@@ -19,12 +19,15 @@ select_rules "$rules_file" || exit 1
 read_plugin_version
 rules_text=$(cat "$rules_file") || exit 1
 printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" "${GIT_AUTHOR_NAME:-unset}" > "$log" || exit 1
+record_commit_base || exit 1
+start_hard_stop "$PWD" "$log" || exit 1
 start=$(date +%s)
 # Inline the selected rules from the rules file before the task.
 "$opencode" run --auto --archived --model "$model" --title "$name" "$rules_text
 
 $task" >>"$log" 2>&1
 status=$?
+check_commit_messages "$runner_base_commit" || status=1
 echo "exit $status after $(( $(date +%s) - start ))s log $log"
 tail -40 "$log"
 exit "$status"

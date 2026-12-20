@@ -22,6 +22,8 @@ Developer harnesses keep their own copies, and an old copy silently lacks newer 
 - Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
 - Antigravity, in a clone of this repository after `git fetch`: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
 
+Developer runner controls and commit-message handling: [developer-subagents](plugins/agents/skills/developer-subagents/SKILL.md).
+
 ## How it works
 
 The content is split three ways, following the knowledge / rules / procedures model:
@@ -46,7 +48,7 @@ block the lead.
 | `developer-guard` | developer runs | Blocks the commands in [forbidden-commands.ere](plugins/agents/hooks/forbidden-commands.ere) (agent CLIs, `git push`, skipped git hooks, `pkill`, global installs, `sudo`) and file writes outside the worktree and `/tmp`. The watchdog reports the same list. |
 | `config-protection` | always | An edit to an existing linter or formatter config is denied in a developer run; elsewhere Claude Code asks the owner. Ported from the MIT-licensed ecc plugin ([notices](plugins/agents/hooks/THIRD_PARTY.md)). |
 | `destructive-gate` | always | `rm -r` outside `/tmp` and `.build/`, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` and `git branch -D` stop the first time in a session until the agent states the targets and how to undo them; the same command then runs for the rest of the session. |
-| `brief-checklist` | Claude Code | Puts the brief rules and step limits of `developer-subagents` in front of the lead when it starts a developer run. |
+| `brief-checklist` | Claude Code | Puts the brief rules and step limits in front of the lead and refuses `&` when backgrounding a developer runner. |
 | `session-limits` | Claude Code | Puts the same limits back after a context compaction. |
 
 A hook is one layer, never the only gate: it misses edits an agent makes through a script or a shell redirection,

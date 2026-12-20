@@ -10,10 +10,24 @@ separator='(^|[;&|])[[:space:]]*'
 assignment="[[:alpha:]_][[:alnum:]_]*=('[^']*'|\"[^\"]*\"|[^[:space:];&|]*)"
 launcher='(env|nohup|time|exec|bash|sh)([[:space:]]+-[^n[:space:]][^[:space:]]*)*'
 runner_path="[\"']?([^[:space:];&|\"']*/)?run-(junie|opencode|agy|claude)\.sh[\"']?"
-runner_start_pattern="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}([[:space:];&|]|\$)"
-if ! grep -Eq "$runner_start_pattern" <<<"$command"; then
-  exit 0
-fi
+runner_command_prefix="${separator}((${launcher}|${assignment})[[:space:]]+)*${runner_path}"
+runner_start_pattern="(${runner_command_prefix})([[:space:];&|]|\$)"
+runner_background_pattern='^[^;&|]*&([[:space:]]|$|\)|;)'
+runner_detected=false
+while IFS= read -r command_line; do
+  if [[ ! "$command_line" =~ $runner_start_pattern ]]; then continue; fi
+  runner_detected=true
+  runner_command=${BASH_REMATCH[1]}
+  runner_arguments=${command_line#*"$runner_command"}
+  normalized_arguments=$(printf '%s\n' "$runner_arguments" | sed -E \
+    -e "s/'[^']*'|\"[^\"]*\"//g" \
+    -e 's/&&|[[:digit:]]+>&[[:digit:]]+|>&[[:digit:]]+|&>//g')
+  if grep -Eq "$runner_background_pattern" <<<"$normalized_arguments"; then
+    printf 'Do not background a developer runner with &: use the harness background mode for exit notification.\n' >&2
+    exit 2
+  fi
+done <<<"$command"
+[ "$runner_detected" = true ] || exit 0
 
 sections=$(bash "$(dirname "$0")/step-limits.sh")
 context="Developer run starting: check the brief against these rules; if it breaks one, stop the run and fix the brief.

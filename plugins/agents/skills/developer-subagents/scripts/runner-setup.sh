@@ -3,6 +3,11 @@
 # Contract: callers set script_dir and task; these functions set selected_skills and plugin_version.
 # The author file should set only GIT_* variables; all variables it sets are exported to the developer.
 
+case "${COMMIT_MESSAGE_FILE:-}" in
+  ''|/*) ;;
+  *) COMMIT_MESSAGE_FILE="$PWD/$COMMIT_MESSAGE_FILE" ;;
+esac
+
 mark_developer_run() {
   if ! AGENTS_DEVELOPER_WORKTREE=$(git rev-parse --show-toplevel 2>/dev/null); then
     echo "Cannot locate developer worktree in $PWD" >&2
@@ -24,11 +29,101 @@ mark_developer_run() {
 }
 
 unmark_developer_run() {
+  stop_hard_stop
   [ -r "${developer_run_marker:-}" ] || return 0
   marker_pid=$(cat "$developer_run_marker") || marker_pid=
   if [ "$marker_pid" = "$$" ]; then
     rm -f "$developer_run_marker"
   fi
+}
+
+start_hard_stop() {
+  runner_limit_minutes=${RUN_LIMIT_MINUTES:-60}
+  case "$runner_limit_minutes" in
+    ''|*[!0-9]*) echo "Invalid RUN_LIMIT_MINUTES: $runner_limit_minutes" >&2; return 2 ;;
+    *[1-9]*) ;;
+    *) return 0 ;;
+  esac
+  if ! runner_deadline=$(date -d "+$runner_limit_minutes minutes" '+%Y-%m-%d %H:%M:%S'); then
+    echo "WARNING: cannot calculate hard-stop deadline for RUN_LIMIT_MINUTES=$runner_limit_minutes; continuing without watchdog" >&2
+    return 0
+  fi
+  AGENTS_RUNNER_HARD_STOP=1 "$script_dir/hard-stop.sh" "$1" "$runner_deadline" >>"$2" 2>&1 &
+  runner_hard_stop_pid=$!
+}
+
+stop_hard_stop() {
+  [ -n "${runner_hard_stop_pid:-}" ] || return 0
+  kill -TERM "$runner_hard_stop_pid" 2>/dev/null || :
+  wait "$runner_hard_stop_pid" 2>/dev/null || :
+  runner_hard_stop_pid=
+}
+
+record_commit_base() {
+  runner_base_commit=
+  [ -n "${COMMIT_MESSAGE_FILE:-}" ] || return 0
+  if [ ! -r "$COMMIT_MESSAGE_FILE" ]; then
+    echo "COMMIT_MESSAGE_FILE is not readable: $COMMIT_MESSAGE_FILE" >&2
+    return 1
+  fi
+  if ! runner_base_commit=$(git rev-parse --verify HEAD 2>/dev/null); then
+    echo 'Cannot record HEAD before developer run' >&2
+    return 1
+  fi
+}
+
+check_commit_messages() {
+  [ -n "${COMMIT_MESSAGE_FILE:-}" ] || return 0
+  base_commit=$1
+  expected_message=$(cat "$COMMIT_MESSAGE_FILE") || return 1
+  expected_subject=$(printf '%s\n' "$expected_message" | sed -n '1p') || return 1
+  expected_body=
+  if [ "$expected_message" != "$expected_subject" ]; then
+    expected_body=${expected_message#"$expected_subject"}
+    expected_body=${expected_body#?}
+  fi
+  expected_body=$(printf '%s\n' "$expected_body" | git stripspace) || return 1
+  new_commit_count=$(git rev-list --count "$base_commit..HEAD") || return 1
+  new_commit_messages=$(git log --reverse --format='%H%x1f%B%x1e' "$base_commit..HEAD") || return 1
+  record_separator=$(printf '\036')
+  field_separator=$(printf '\037')
+  while [ -n "$new_commit_messages" ]; do
+    new_commit_record=${new_commit_messages%%"$record_separator"*}
+    new_commit_messages=${new_commit_messages#*"$record_separator"}
+    new_commit_messages=${new_commit_messages#?}
+    new_commit=${new_commit_record%%"$field_separator"*}
+    actual_message=${new_commit_record#*"$field_separator"}
+    actual_subject=$(printf '%s\n' "$actual_message" | sed -n '1p') || return 1
+    actual_body=
+    if [ "$actual_message" != "$actual_subject" ]; then
+      actual_body=${actual_message#"$actual_subject"}
+      actual_body=${actual_body#?}
+    fi
+    actual_body=$(printf '%s\n' "$actual_body" | git stripspace) || return 1
+    difference=
+    if [ "$actual_subject" != "$expected_subject" ]; then difference='subject differs'; fi
+    if [ "$actual_body" != "$expected_body" ]; then
+      if [ -n "$difference" ]; then difference="$difference; body differs"; else difference='body differs'; fi
+    fi
+    [ -n "$difference" ] || continue
+    can_amend=false
+    if [ "${FIX_COMMIT_MESSAGE:-}" = 1 ] && [ "$new_commit_count" -eq 1 ]; then
+      if git diff --cached --quiet "$new_commit" --; then
+        can_amend=true
+      else
+        difference="$difference; staged changes prevent amendment"
+      fi
+    fi
+    printf 'COMMIT-MESSAGE: %s: %s\n' "$new_commit" "$difference"
+    if [ "$can_amend" = true ]; then
+      if ! git commit --allow-empty --amend --file "$COMMIT_MESSAGE_FILE"; then
+        echo "Failed to amend commit message for $new_commit" >&2
+        return 1
+      fi
+    elif [ "${FIX_COMMIT_MESSAGE:-}" = 1 ] && [ "$new_commit_count" -eq 1 ]; then
+      return 1
+    fi
+  done
 }
 
 load_commit_identity() {

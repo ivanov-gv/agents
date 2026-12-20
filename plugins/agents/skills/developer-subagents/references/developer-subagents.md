@@ -1,7 +1,7 @@
 ---
 summary: Measured comparison of developer subagents (opencode models, Junie, Antigravity) and the incidents behind the lead's review rules.
 rules: ../SKILL.md
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # Developer subagents: background
@@ -67,6 +67,23 @@ subagent wrote.
 A read-only Codex reviewer works from files: save `git diff <base>...HEAD > .build/review.diff` and the task brief in
 the worktree and point it at both. Its sandbox may lack network and block git subprocesses, so run heavy checks
 yourself.
+
+## Runner lifecycle and commit messages
+
+Each runner starts `hard-stop.sh` for its worktree and stops/reaps it on exit. Runner-started watchdogs wait until the
+deadline or developer exit, even after a commit; manual invocations retain their stop-on-commit behavior.
+`RUN_LIMIT_MINUTES` sets the deadline in minutes (default `60`; `0` disables it); invalid values stop the run before the
+CLI starts. If GNU `date -d` is unavailable, the runner warns and continues without a watchdog.
+
+If `COMMIT_MESSAGE_FILE` is set, a relative path resolves from the runner's launch directory; the runner requires a
+readable file and records `HEAD` before the CLI starts. After the run it checks each new commit's subject and full body
+(with blank lines normalized) against that file, warning once per mismatch as
+`COMMIT-MESSAGE: <hash>: <difference>`. `FIX_COMMIT_MESSAGE=1` amends the message to the file's full text only when
+exactly one new commit exists and there are no staged changes, keeping the run's author and committer identity. With
+staged changes it warns and leaves the commit and index untouched. Older commits are outside the range.
+
+Headless agy runs are edit-only; the lead commits. Git fails inside agy's sandbox on this machine, and granting
+`command(git)` would also allow push, so the runner does not grant Git permissions.
 
 ## Incidents behind the rules
 

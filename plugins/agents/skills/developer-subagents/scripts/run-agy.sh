@@ -64,13 +64,16 @@ fi
 read_plugin_version
 printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" "${GIT_AUTHOR_NAME:-unset}" > "$log" || exit 1
 
-agy usage | grep Gemini | sed "s/^/before: /"
+record_commit_base || exit 1
+start_hard_stop "$PWD" "$log" || exit 1
+agy usage | sed "s/^/before: /"
 start=$(date +%s)
 agy --print "$task" --model "$model" --mode auto --sandbox \
   --print-timeout 0 --output-format stream-json "$@" >>"$log" 2>&1
 status=$?
+check_commit_messages "$runner_base_commit" || status=1
 seconds=$(( $(date +%s) - start ))
-agy usage | grep Gemini | sed "s/^/after: /"
+agy usage | sed "s/^/after: /"
 conversation=$(grep -o '"conversation_id":"[^"]*"' "$log" | tail -n 1 | cut -d'"' -f4)
 echo "exit $status after ${seconds}s conversation ${conversation:-unknown} log $log"
 tail -c 3000 "$log"
