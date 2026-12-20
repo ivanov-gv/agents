@@ -52,6 +52,8 @@ subagent wrote.
   agent's output with Haiku or Sonnet. Claude Code does not load AGENTS.md at all. Path-scoped `.claude/rules` load
   when a matching file is read, not when a new one is created.
 - Antigravity's `.agents/rules` and `.agent/rules` folders did not load.
+- `agy` loads only the root AGENTS.md and retries sandbox-blocked commands with `BypassSandbox`; check outside-worktree
+  state after each run. Default to medium effort, high after a failure, and low for mechanical steps.
 - So each runner delivers the developer rules and the skills chosen by `RULE_PATHS` and `SKILLS` through the channel
   above: Junie's `--ide-guidelines` file, Claude's `--append-system-prompt-file`, a GEMINI.md for Antigravity (excluded
   in the repository's shared `info/exclude`, removed after the run; the runner stops if the project has its own), and

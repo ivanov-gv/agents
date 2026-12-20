@@ -55,6 +55,7 @@ description: How to write README.md, AGENTS.md/CLAUDE.md, docs/ and wiki pages f
 - **DOC-25** AGENTS.md: Keep each fact in one place and link to it instead of duplicating it.
 - **DOC-26** AGENTS.md: Update docs in the same change as the behavior they describe. Outdated instructions are worse than no docs.
 - **DOC-27** AGENTS.md: An instruction to update docs is not a check: add a link check to CI so routes and links keep resolving.
+- **DOC-28** Wiki: Keep wiki drafts in separate draft files; never write a draft into an existing page.
 
 ## Background
 
