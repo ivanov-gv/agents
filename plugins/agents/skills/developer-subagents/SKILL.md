@@ -32,8 +32,8 @@ The runners in [scripts/](scripts/) give the developer [developer-rules.md](deve
 the skills that `RULE_PATHS="<paths the step touches>"` selects by their globs and of those named in `SKILLS`
 ([select-rules.mjs](scripts/select-rules.mjs)), and name them in the task. Set one of them on every run: the rules then
 reach the developer whether or not it loads skills. Runners commit as `AGENTS_AUTHOR_ENV` (default
-`~/.agents/author.env`) and log to `$AGENTS_LOG_DIR/<log-name>.log` (default `~/.agents/logs`; never inside the
-worktree: a developer reads its own log and loops).
+`~/.agents/author.env`; [example](author.env.example)) and log to `$AGENTS_LOG_DIR/<log-name>.log` (default
+`~/.agents/logs`, outside the worktree).
 
 - opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path,
   often `~/.opencode/bin/opencode`). Review round: `opencode run --auto --session <id> --model <model> "<notes>"`,
