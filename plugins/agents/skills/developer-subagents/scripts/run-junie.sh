@@ -46,7 +46,7 @@ printf 'model: %s\nplugin version: %s\nauthor: %s\n' "$model" "$plugin_version" 
 record_commit_base || exit 1
 start_hard_stop "$PWD" "$log" || exit 1
 # Use the guidelines file: it merges with project rules and avoids Junie's long-prompt crash.
-junie --skip-update-check --model "$model" --ide-guidelines "$rules_file" \
+junie --skip-update-check --model "$model" --skill-location "$script_dir/../.." --ide-guidelines "$rules_file" \
   --project "$PWD" "$@" --task "$task" >>"$log" 2>&1
 status=$?
 check_commit_messages "$runner_base_commit" || status=1

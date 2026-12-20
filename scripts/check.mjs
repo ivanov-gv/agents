@@ -802,6 +802,13 @@ process.exitCode = Number(process.env.STUB_EXIT_STATUS ?? 0);
         if (!log.startsWith(`model: ${runner.model}\nplugin version: ${expectedPluginVersion}\nauthor: unset\n`)) {
           fail(`runner fixture "${runner.name}" log header must include its model, plugin version and unset author`);
         }
+        if (runner.name === 'junie') {
+          const skillLocationIndex = run.capture.args.indexOf('--skill-location');
+          const skillLocation = run.capture.args[skillLocationIndex + 1];
+          if (skillLocationIndex < 0 || path.resolve(skillLocation) !== path.join(plugin, 'skills')) {
+            fail('runner fixture "junie" must expose the plugin skills directory with --skill-location');
+          }
+        }
         if (runner.name === 'agy' && (!run.capture.geminiExists || run.capture.gitStatusExit !== 0 || run.capture.gitStatus !== '')) {
           fail('runner fixture "agy" must expose GEMINI.md while git status is clean');
         }

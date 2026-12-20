@@ -25,11 +25,10 @@ these rules:
 
 ## How to run
 
-The runners in [scripts/](scripts/) give the developer [developer-rules.md](developer-rules.md) plus the `## Rules` of
-the skills that `RULE_PATHS="<paths the step touches>"` selects by their globs and of those named in `SKILLS`
-([select-rules.mjs](scripts/select-rules.mjs)), and name them in the task. Set one of them on every run: the rules then
-reach the developer whether or not it loads skills. Runners commit as `AGENTS_AUTHOR_ENV` (default
-`~/.agents/author.env`; [example](author.env.example)) and log to `$AGENTS_LOG_DIR/<log-name>.log` (default
+The runners pass [developer-rules.md](developer-rules.md) plus `## Rules` selected by touched-path globs in `RULE_PATHS`
+and skill names in `SKILLS` ([select-rules.mjs](scripts/select-rules.mjs)); tasks name selected skills. Set one selector
+every run so rules arrive independently of skill discovery. Commits use `AGENTS_AUTHOR_ENV` (default
+`~/.agents/author.env`; [example](author.env.example)); logs use `$AGENTS_LOG_DIR/<log-name>.log` (default
 `~/.agents/logs`, outside the worktree).
 
 - opencode: `scripts/run-opencode.sh <worktree> <model> <log-name> "<task>"` (`OPENCODE` overrides the binary path,
@@ -65,40 +64,41 @@ limits.
 
 ## Write the task
 
-- Name the issue, the files and docs to read, the exact scope, and what is out of scope.
-- Name the checks to run and the failure proofs you expect: each new test must fail without its change, shown on a
-  scratch copy outside the worktree.
-- Say "commit, do not push", and the commit message.
-- Point to the project's AGENTS.md and guidelines; the developer follows them too.
-- When a file has a line budget, say which lines the task may change; developers shorten other rules to make room.
-- Name the skills the step needs in the one-line task ("Use the skills code-general, code-golang-errors,
-  code-golang-structure, code-golang-conventions and code-golang-testing. Read .build/brief.md first."). Junie's
-  capability filter reads only the task text and hides the skills it judges irrelevant.
-- Put a long brief in a git-ignored file in the worktree (e.g. `.build/brief-<n>.md`) and pass a one-line task telling
-  the developer to read it first; long Junie command-line tasks can crash.
+- Name the issue, exact files/docs to read, scope and exclusions.
+- Name checks and failure proofs. Each new test must fail on a behavioral assertion in a scratch copy without the
+  change, outside the worktree.
+- Require fixtures copied from real records, preserving their shape and fields.
+- Require each behavior-changing step to run one check on real data or the real artifact before commit (a browser for
+  UI); require the report to name the check and result.
+- Name the project's own fast test command, not a file glob that may include browser tests.
+- Say "commit, do not push", with the exact subject, body and allowed trailers; never add excluded trailers.
+- Point to the project's AGENTS.md and guidelines.
+- For a line budget, specify editable lines; do not shorten other rules to make room.
+- Name needed skills in the one-line task ("Use the skills code-general, code-golang-errors, code-golang-structure,
+  code-golang-conventions and code-golang-testing. Read .build/brief.md first."). Junie's capability filter reads task
+  text only, so name the skills; `run-junie.sh` exposes the plugin skills with `--skill-location` and injects their rules.
+- Put long briefs in a git-ignored worktree file (e.g. `.build/brief-<n>.md`) and pass a one-line task to read it first;
+  long Junie command-line tasks can crash.
 
 ## Review by evidence
 
-- Read the diff, not the report. Break a scratch copy to confirm each new test fails without its change.
-- Read the full output of failures, never a truncated line.
-- Check the change against the project's rules and the request: green checks do not prove that a merge kept every
-  change or that the design matches the owner's model.
-- Check your own review notes against the same rules before you send them. A convenient fix you suggest can break a
-  rule the task itself stated.
-- Run a fresh compliance reviewer (`compliance-review`) before the PR. It finds real gaps the developer called done. In
-  Claude Code: the Agent tool with `agents:compliance-reviewer` and a `model` per call. Put the request and the rules
-  in its prompt; nothing else reliably reaches a subagent
-  ([how rules reach agents](references/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
-- Recheck the result as the owner will see it. A preview for approval is the build dev will run (see `cicd-general`,
-  approval is artifact identity); after merge, compare dev with the approved artifact and screenshots. A PR claim
-  names the check that proves it on the real artifact.
-- Confirm each new test runs in its project's test target: a test in a directory the target skips proves nothing.
-- After each run, check that nothing changed outside the worktree: `git status` in other checkouts, new files under
-  `~/.local` and `~/.config`, replaced tools or extensions. Revert and report anything you find.
+- Read the diff, not the report. Run each new test on a scratch copy without its change; require a behavioral
+  assertion failure, not a setup failure.
+- Read full failure output. Check the change against the request and project rules: green checks do not prove the merge
+  kept every change or that the design matches the owner's model. Check your own review notes against those rules too.
+- Before the PR, run a fresh read-only `compliance-review` (it may run checks). In Claude Code, use the Agent tool with
+  `agents:compliance-reviewer`, select a model, and include the request and rules (see
+  [how rules reach agents](references/developer-subagents.md#how-rules-reach-a-developer-and-its-subagents)).
+- Verify as owner: preview is the dev build (`cicd-general`); after merge compare dev with the approved artifact and
+  screenshots, and name the real-artifact check in the report.
+- Confirm each new test runs in its project's test target; a skipped directory proves nothing.
+- After each run, check other checkouts' `git status`, new files in `~/.local` and `~/.config`, and replaced tools or
+  extensions. Revert and report outside-worktree changes.
 
 ## Recurring faults to look for
 
-- Failure proofs skipped or called "implicit".
+- Failure proofs must fail on a behavioral assertion; "module not found" is a setup failure, not proof.
+- A test copies data instead of asserting behavior or a rule, unless the brief asks for a snapshot.
 - Inverted conditions; silent defaults pointing at production.
 - Other rules shortened or deleted to fit a line budget.
 - A test adapted to a bug, or app code changed to make a test pass.
