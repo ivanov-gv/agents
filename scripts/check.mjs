@@ -1558,8 +1558,9 @@ try {
   const agyStubDirectory = path.join(installFixtureDirectory, 'agy');
   fs.mkdirSync(installToolsDirectory);
   fs.mkdirSync(agyStubDirectory);
+  const pathDirectories = (process.env.PATH ?? '').split(path.delimiter);
   const findInstallTool = executableName => {
-    for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
+    for (const directory of pathDirectories) {
       const executablePath = path.join(directory || '.', executableName);
       try {
         fs.accessSync(executablePath, fs.constants.X_OK);
@@ -1586,12 +1587,13 @@ try {
   if (installToolsReady) {
     const junieHome = path.join(installFixtureDirectory, 'junie-home');
     const junieExtensionsDirectory = path.join(junieHome, 'extensions');
+    const juniePluginDirectory = path.join(junieExtensionsDirectory, 'github-ivanov-gv-agents/agents');
     const junieMarketplaceDirectory = path.join(junieExtensionsDirectory, 'marketplaces/ivanov-gv/agents');
     const junieMarketplacePath = path.join(junieExtensionsDirectory, 'marketplaces.json');
     const junieExtensionsPath = path.join(junieExtensionsDirectory, 'extensions.json');
     const junieMarketplaceUrl = 'https://github.com/ivanov-gv/agents';
     fs.mkdirSync(junieMarketplaceDirectory, {recursive: true});
-    fs.mkdirSync(path.join(junieExtensionsDirectory, 'github-ivanov-gv-agents/agents'), {recursive: true});
+    fs.mkdirSync(juniePluginDirectory, {recursive: true});
     const junieMarketplace = {
       'github-ivanov-gv-agents': {
         source: {type: 'git', url: junieMarketplaceUrl},
@@ -1614,7 +1616,6 @@ try {
     const unrelatedExtensionPath = path.join(junieExtensionsDirectory, 'other-plugin/keep.txt');
     fs.mkdirSync(path.dirname(unrelatedExtensionPath), {recursive: true});
     fs.writeFileSync(unrelatedExtensionPath, 'leave this extension alone\n');
-    const juniePluginDirectory = path.join(junieExtensionsDirectory, 'github-ivanov-gv-agents/agents');
     const junieInstall = runInstall(['--junie'], {JUNIE_HOME: junieHome});
     const junieManifestPath = path.join(juniePluginDirectory, '.claude-plugin/plugin.json');
     const junieSkillPath = path.join(juniePluginDirectory, 'skills/code-general/SKILL.md');
@@ -1983,7 +1984,7 @@ try {
     }
     for (const fixCommand of [
       'fix claude: /plugin marketplace update ivanov-gv',
-      'fix codex: ./install.sh --codex-agents',
+      'fix codex: codex plugin marketplace upgrade, then ./install.sh --codex-agents if the reviewer changed',
       'fix junie: ./install.sh --junie',
       'fix antigravity: ./install.sh --antigravity',
     ]) {

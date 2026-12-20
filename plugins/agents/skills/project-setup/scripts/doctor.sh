@@ -18,7 +18,6 @@ fail_check() {
 
 record_version() {
   printf 'ok plugin %s: %s\n' "$1" "$2"
-  versions="${versions}${versions:+, }$1=$2"
   case "$1" in
     claude) installed_claude_version=$2 ;;
     codex) installed_codex_version=$2 ;;
@@ -38,7 +37,7 @@ record_version() {
 print_install_fix() {
   case "$1" in
     claude) printf 'fix claude: /plugin marketplace update ivanov-gv\n' ;;
-    codex) printf 'fix codex: ./install.sh --codex-agents\n' ;;
+    codex) printf 'fix codex: codex plugin marketplace upgrade, then ./install.sh --codex-agents if the reviewer changed\n' ;;
     junie) printf 'fix junie: ./install.sh --junie\n' ;;
     antigravity) printf 'fix antigravity: ./install.sh --antigravity\n' ;;
   esac
@@ -111,7 +110,6 @@ else
   printf 'ok tool node: %s\n' "$node_path"
 fi
 
-versions=
 version_reference=
 versions_differ=0
 expectation_mismatch=0
@@ -257,6 +255,17 @@ done
 if [ "$developer_cli_found" -eq 0 ]; then
   fail_check 'developer CLIs' 'none found'
 fi
+
+versions=
+for harness in claude codex junie antigravity; do
+  case "$harness" in
+    claude) harness_version=$installed_claude_version ;;
+    codex) harness_version=$installed_codex_version ;;
+    junie) harness_version=$installed_junie_version ;;
+    antigravity) harness_version=$installed_antigravity_version ;;
+  esac
+  [ -n "$harness_version" ] && versions="${versions}${versions:+, }${harness}=${harness_version}"
+done
 
 if [ "$versions_differ" -ne 0 ] || [ "$expectation_mismatch" -ne 0 ] ||
     { [ -n "$expected_version" ] && [ -z "$versions" ]; }; then

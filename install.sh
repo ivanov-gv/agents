@@ -56,14 +56,20 @@ if [[ "${ANTIGRAVITY}" == 1 ]] && ! command -v agy >/dev/null 2>&1; then
 fi
 
 if [[ "${JUNIE}" == 1 ]]; then
-  junie_extensions_dir="${JUNIE_HOME:-${HOME}/.junie}/extensions/github-ivanov-gv-agents"
-  junie_plugin_dir="${junie_extensions_dir}/agents"
-  mkdir -p "${junie_extensions_dir}"
-  junie_staging_dir="$(mktemp -d "${junie_extensions_dir}/.agents.XXXXXXXX")"
+  junie_extension_dir="${JUNIE_HOME:-${HOME}/.junie}/extensions/github-ivanov-gv-agents"
+  junie_plugin_dir="${junie_extension_dir}/agents"
+  mkdir -p "${junie_extension_dir}"
+  junie_staging_dir="$(mktemp -d "${junie_extension_dir}/.agents.XXXXXXXX")"
   trap 'rm -rf -- "${junie_staging_dir}"' EXIT
   cp -R "${PLUGIN_DIR}/." "${junie_staging_dir}/"
-  rm -rf -- "${junie_plugin_dir}"
-  mv "${junie_staging_dir}" "${junie_plugin_dir}"
+  junie_previous_dir="${junie_extension_dir}/.agents.previous"
+  rm -rf -- "${junie_previous_dir}"
+  [[ -e "${junie_plugin_dir}" ]] && mv "${junie_plugin_dir}" "${junie_previous_dir}"
+  if ! mv "${junie_staging_dir}" "${junie_plugin_dir}"; then
+    [[ -e "${junie_previous_dir}" ]] && mv "${junie_previous_dir}" "${junie_plugin_dir}"
+    exit 1
+  fi
+  rm -rf -- "${junie_previous_dir}"
   trap - EXIT
   echo "  [junie] ${junie_plugin_dir}"
 fi

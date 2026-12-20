@@ -17,7 +17,7 @@ git clone https://github.com/ivanov-gv/agents.git && ./agents/install.sh --codex
 
 After a release, update the native marketplace install with `/plugin marketplace update ivanov-gv` in Claude Code or `codex plugin marketplace upgrade` in Codex.
 
-For local developer harnesses, run `./install.sh --developers` from a checkout of the release. It refreshes Junie's plugin copy, installs Antigravity from committed `HEAD`, and updates the Codex reviewer. Commit the release first so Antigravity archives the intended version; set `JUNIE_HOME` to override Junie's default `~/.junie` root. To install only one, use `./install.sh --junie`, `./install.sh --antigravity`, or `./install.sh --codex-agents`.
+For local developer harnesses, run `./install.sh --developers` from a checkout of the release. It refreshes Junie's plugin copy, installs Antigravity from committed `HEAD`, and updates the Codex reviewer. Commit the release first so Antigravity archives the intended version; set `JUNIE_HOME` to override Junie's default `~/.junie` root. `--junie` replaces the files of an already-added Junie marketplace copy (`github-ivanov-gv-agents` in `~/.junie/extensions/marketplaces.json`); it does not register a marketplace. To install only one, use `./install.sh --junie`, `./install.sh --antigravity`, or `./install.sh --codex-agents`.
 
 `plugins/agents/skills/project-setup/scripts/doctor.sh` compares harness versions and prints the repair command for each mismatch. Run its `./install.sh` commands from the repository root.
 
