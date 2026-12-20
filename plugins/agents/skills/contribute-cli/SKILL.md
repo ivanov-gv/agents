@@ -37,8 +37,12 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
 
 ## Scripts
 
-- Run `scripts/watch-prs.sh [--check <name>] <pr>...` to monitor PR state, checks, comments and reviews until all are closed; it stops if 10,000 event IDs are remembered in one run.
-- Run `scripts/wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]` or `scripts/wait-for.sh run <workflow> <commit> [--timeout <minutes>]` to wait for a package or workflow; timeout defaults to 30 minutes.
+- Run `contribute watch <pr>... [--check "CI gate"] [--interval 60s]` for one line when a PR's state, head, review,
+  mergeability or required check changes, and one per new comment or review. It skips your own comments, is made for a
+  line reader such as the Claude Code Monitor tool, and runs until stopped.
+- Run `contribute wait-run --sha <sha> [--workflow <name>] [--timeout 30m] [--interval]` to wait for the commit's
+  workflow runs: exit 0 means success, 1 failure, 2 timeout and 3 GitHub unreachable.
+- Run `scripts/wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]` to wait for an npm package version; timeout defaults to 30 minutes.
 
 # Working with a PR
 

@@ -7,8 +7,8 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 - `node scripts/check.mjs`: frontmatter, manifests, path scopes, rule IDs, skill sizes, hooks, reviewer agents, skill and doc links, docs index, docs coverage, shell syntax. Run before every commit.
 - `claude plugin validate .`: Claude marketplace and plugin schema.
 - `./install.sh --target <dir> [--claude-rules]`: fallback installer; try it in a scratch directory. `./install.sh --codex-agents` installs the Codex reviewer into `~/.codex/agents`.
-- GitHub commands: `contribute push`, `contribute merge`, `contribute issue`, and `contribute token` (see `contribute-cli`).
-- GitHub helpers: `plugins/agents/skills/contribute-cli/scripts/{watch-prs.sh,wait-for.sh}`.
+- GitHub commands: `contribute push`, `contribute merge`, `contribute issue`, `contribute token`, `contribute watch`, and `contribute wait-run` (see `contribute-cli`).
+- npm helper: `plugins/agents/skills/contribute-cli/scripts/wait-for.sh` (npm package versions only).
 
 ## Hard rules
 
