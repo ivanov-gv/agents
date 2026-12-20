@@ -2092,6 +2092,11 @@ for (const [command, shouldFire] of checklistFixtures) {
   if (!shouldFire && result.stdout !== '') fail(`hooks/brief-checklist.sh: ${label} should produce no output`);
 }
 
+const waitForNpmResult = spawnSync(process.execPath, [path.join(root, 'scripts/check-wait-for-npm.mjs')], {encoding: 'utf8'});
+if (waitForNpmResult.error || waitForNpmResult.status !== 0) {
+  fail(`scripts/check-wait-for-npm.mjs: ${waitForNpmResult.error ?? `exit ${waitForNpmResult.status}: ${waitForNpmResult.stdout.trim()} ${waitForNpmResult.stderr.trim()}`}`);
+}
+
 if (problems.length) {
   console.error(problems.map(p => `check: ${p}`).join('\n'));
   process.exit(1);

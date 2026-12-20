@@ -35,6 +35,15 @@ GH_TOKEN=$(contribute token) gh repo view ivanov-gv/contribute
   `--check-only` to validate without merging and `--check ''` in a repository without CI. A stacked PR is refused: run
   `contribute merge <N> --sha <head-sha> --check-only`, then `gh stack merge`.
 
+## Scripts
+
+- Run `contribute watch <pr>... [--check "CI gate"] [--interval 60s]` for one line when a PR's state, head, review,
+  mergeability or required check changes, and one per new comment or review. It skips your own comments, is made for a
+  line reader such as the Claude Code Monitor tool, and runs until stopped.
+- Run `contribute wait-run --sha <sha> [--workflow <name>] [--timeout 30m] [--interval]` to wait for the commit's
+  workflow runs: exit 0 means success, 1 failure, 2 timeout and 3 GitHub unreachable.
+- Run `scripts/wait-for.sh npm <package> <version> [--registry <url>] [--timeout <minutes>]` to wait for an npm package version; timeout defaults to 30 minutes.
+
 # Working with a PR
 
 You are working with GitHub repositories using `contribute` CLI.

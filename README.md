@@ -94,6 +94,7 @@ plugins/agents/
   skills/<name>/SKILL.md            rules and procedures
   skills/<name>/references/         skill-specific knowledge (index: docs/README.md)
   skills/contribute-cli/SKILL.md     GitHub operations via contribute CLI
+  skills/contribute-cli/scripts/wait-for.sh  npm package version helper
   skills/developer-subagents/author.env.example  commit identity template
   docs/                             index of every reference
   agents/compliance-reviewer.md     Claude reviewer agent
