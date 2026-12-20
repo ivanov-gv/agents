@@ -6,7 +6,8 @@ One plugin (`plugins/agents`) published through two marketplaces: Claude Code (`
 
 - `node scripts/check.mjs`: frontmatter, manifests, path scopes, rule IDs, skill sizes, hooks, reviewer agents, skill and doc links, docs index, docs coverage, shell syntax. Run before every commit.
 - `claude plugin validate .`: Claude marketplace and plugin schema.
-- `./install.sh --target <dir> [--claude-rules]`: fallback installer; try it in a scratch directory. `./install.sh --codex-agents` installs the Codex reviewer into `~/.codex/agents`.
+- `./install.sh --target <dir> [--claude-rules]`: fallback installer; try it in a scratch directory. `--junie` copies into Junie's plugin tree (`JUNIE_HOME` overrides `~/.junie`); `--antigravity` archives committed `HEAD` and requires `agy`; `--developers` runs both plus `--codex-agents`.
+- `./install.sh --codex-agents` installs the Codex reviewer into `~/.codex/agents`.
 - GitHub commands: `contribute push`, `contribute merge`, `contribute issue`, `contribute token`, `contribute watch`, and `contribute wait-run` (see `contribute-cli`).
 - npm helper: `plugins/agents/skills/contribute-cli/scripts/wait-for.sh` (npm package versions only).
 - Developer measurements and probes: `plugins/agents/skills/developer-subagents/scripts/{scoreboard.sh,dev-availability.sh}`.
