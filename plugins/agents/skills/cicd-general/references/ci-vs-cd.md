@@ -109,7 +109,7 @@ The setup these conventions were written for:
 - **Auth:** CD workflows use Workload Identity Federation (WIF). In test-run mode the WIF credentials resolve to a
   test-run GCP project (see [test-run model](test-run-model.md)).
 - **Paths:** CD pulls only images under `ghcr.io/${{ github.repository }}`; which tags it may use is set by
-  `cicd-general`, CD workflows rules 7 and 8.
+  `cicd-general`, rules CICD-26 and CICD-27.
 - **Prerelease flow:** pushing `v1.2.3-rc.1` makes `ci.yml` push `ghcr.io/<repo>:<sha>` and
   `ghcr.io/<repo>:v1.2.3-rc.1`. Creating the GitHub prerelease runs `cd-pre-release.yml`, which retags into the
   environment's Artifact Registry (`<preprod-registry>/<repo>:<sha>` and `:<tag>`) and deploys to Cloud Run pre/prod.
