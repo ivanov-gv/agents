@@ -79,10 +79,14 @@ Rules for CI/CD pipelines and reusable components on any platform. Platform skil
 - **CICD-47** The test-run registry is ephemeral (e.g. `ttl.sh`).
 - **CICD-48** The dev registry uses count-based cleanup.
 - **CICD-49** Rollback means deploying an older SHA.
+- **CICD-50** Production and test-run jobs must be parallel pairs with the same steps and env
+  definitions. A switch job selects one job from each pair.
+- **CICD-51** Test-run jobs must use reduced permissions (e.g. read-only registry access) as a second
+  safety layer, in addition to resolving environment secrets and vars to non-production targets.
 
 ## Background
 
-### CICD-1, CICD-5: test-run pairs
+### CICD-1, CICD-5, CICD-50, CICD-51: test-run pairs
 
 Production and test-run jobs are parallel pairs that run the **same steps and env definitions** (e.g. shared via YAML
 anchors). A switch job selects which one of the pair runs.

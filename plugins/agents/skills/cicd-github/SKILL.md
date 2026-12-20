@@ -67,16 +67,17 @@ These add GitHub specifics to `cicd-general`, which also applies. Examples and b
 - **GHA-26** GHCR is the dev registry. `ghcr.io/${{ github.repository }}:${{ github.sha }}` is a production-grade artifact ready
   to be deployed.
 - **GHA-27** CD pulls only artifacts under the `ghcr.io/${{ github.repository }}` prefix. It deploys by the release tag or the
-  commit SHA; a test run may resolve one through a moving tag (`cicd-general`, CD workflows rule 8). Read the tag's
+  commit SHA; a test run may resolve one through a moving tag (`cicd-general`, CICD-27). Read the tag's
   commit label without pulling it (`docker buildx imagetools inspect --format '{{json .Image}}'`), then pull by commit.
 - **GHA-28** CD workflows are triggered by `release` or `workflow_dispatch` events.
 - **GHA-29** Non-image artifacts are packaged as OCI images in GHCR. Details:
   [CI vs CD](../cicd-general/references/ci-vs-cd.md#static-site-as-an-oci-artifact--worked-example).
-- **GHA-30** Where the platform has no release event for a dev environment (GitHub Pages), CD may start on CI's completion with
-  `workflow_run`.
-- **GHA-31** Filter the event, `head_branch`, and `conclusion`: only successful builds of the default branch triggered by push.
-- **GHA-32** Never trigger CD for test runs or other runs.
-- **GHA-33** Record the exception in the project's ADR. The owner must approve it.
-- **GHA-34** Polling is never the answer.
+- **GHA-30** In the exception, CD may start on CI's completion with `workflow_run` only when the
+  platform has no release event for a dev environment (e.g. GitHub Pages).
+- **GHA-31** In the exception, filter the event, `head_branch`, and `conclusion`: only successful
+  builds of the default branch triggered by push.
+- **GHA-32** In the exception, never trigger CD for test runs or other runs.
+- **GHA-33** In the exception, record this exception in the project's ADR. The owner must approve it.
+- **GHA-34** In the exception, never use polling.
 - **GHA-35** GHCR has no time-based retention. Use `actions/delete-package-versions` with `min-versions-to-keep` in a scheduled
   workflow, or right after each publish, for count-based cleanup.
