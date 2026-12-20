@@ -19,7 +19,7 @@ After a release, update the native marketplace install with `/plugin marketplace
 
 For local developer harnesses, run `./install.sh --developers` from a checkout of the release. It refreshes Junie's plugin copy, installs Antigravity from committed `HEAD`, and updates the Codex reviewer. Commit the release first so Antigravity archives the intended version; set `JUNIE_HOME` to override Junie's default `~/.junie` root. `--junie` replaces the files of an already-added Junie marketplace copy (`github-ivanov-gv-agents` in `~/.junie/extensions/marketplaces.json`); it does not register a marketplace. To install only one, use `./install.sh --junie`, `./install.sh --antigravity`, or `./install.sh --codex-agents`.
 
-`plugins/agents/skills/project-setup/scripts/doctor.sh` compares harness versions and prints the repair command for each mismatch. Run its `./install.sh` commands from the repository root.
+`plugins/agents/skills/project-setup/scripts/doctor.sh` checks installed harness versions, the author identity file, `git`, `node`, `gh`, `jq`, and `contribute` (v0.0.7 or later with an app token). It reports available developer CLIs, Playwright browsers and Docker; missing optional tools warn, while at least one developer CLI is required. Run its `./install.sh` repair commands from the repository root.
 
 Developer runner controls and commit-message handling: [developer-subagents](plugins/agents/skills/developer-subagents/SKILL.md).
 
@@ -49,6 +49,7 @@ block the lead.
 | `destructive-gate` | always | `rm -r` outside `/tmp` and `.build/`, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` and `git branch -D` stop the first time in a session until the agent states the targets and how to undo them; the same command then runs for the rest of the session. |
 | `brief-checklist` | Claude Code | Puts the brief rules and step limits in front of the lead and refuses `&` when backgrounding a developer runner. |
 | `session-limits` | Claude Code | Puts the same limits back after a context compaction. |
+| `session-check` | Claude Code startup | Reports available memory and disk, app-authored open PR review decisions, and reminds the lead to check developer availability before the first run. |
 
 A hook is one layer, never the only gate: it misses edits an agent makes through a script or a shell redirection,
 and commands hidden inside `bash -c` or another interpreter, and a loaded rule does not

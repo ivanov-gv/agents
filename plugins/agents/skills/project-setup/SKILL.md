@@ -74,8 +74,10 @@ Not checked: <what you could not see, such as branch protection>.
 
 ## The machine: doctor
 
-`scripts/doctor.sh` checks that every installed harness on this machine has the same plugin version and that the tools
-the runners need are installed. Run it after a release and before the first developer run on a machine; it prints one
-line per check and exits 1 when a check fails. On a version mismatch it prints the repair command for each harness
-that differs from the first detected version; pass `--expect <version>` to compare against a known release instead.
-Codex is compared by its plugin cache, so its fix is `codex plugin marketplace upgrade`. Run the printed installer commands from the repository root.
+`scripts/doctor.sh` checks installed harness versions, `git`, `node`, `gh`, `jq`, `contribute` (v0.0.7 or later and an
+app token), and the author identity file against `developer-subagents/author.env.example`. It reports available
+developer CLIs, Playwright browsers and Docker; missing optional tools warn, while at least one developer CLI is
+required. Run it after a release and before the first developer run on a machine; it prints one line per check and
+exits 1 when a check fails. On a version mismatch it prints the repair command for each harness that differs from the
+first detected version; pass `--expect <version>` to compare against a known release instead. Codex is compared by its
+plugin cache, so its fix is `codex plugin marketplace upgrade`. Run the printed installer commands from the repository root.

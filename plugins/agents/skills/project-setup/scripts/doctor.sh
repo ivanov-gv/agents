@@ -16,6 +16,10 @@ fail_check() {
   failures=1
 }
 
+warn_check() {
+  printf 'warn %s: %s\n' "$1" "$2"
+}
+
 record_version() {
   printf 'ok plugin %s: %s\n' "$1" "$2"
   case "$1" in
@@ -108,6 +112,94 @@ if [ -z "$node_path" ]; then
   fail_check 'tool node' 'not found'
 else
   printf 'ok tool node: %s\n' "$node_path"
+fi
+for required_tool in gh jq; do
+  required_tool_path=$(command -v "$required_tool" 2>/dev/null) || required_tool_path=
+  if [ -z "$required_tool_path" ]; then
+    fail_check "tool $required_tool" 'not found'
+  else
+    printf 'ok tool %s: %s\n' "$required_tool" "$required_tool_path"
+  fi
+done
+
+contribute_path=$(command -v contribute 2>/dev/null) || contribute_path=
+if [ -z "$contribute_path" ]; then
+  fail_check 'tool contribute' 'not found'
+  fail_check 'contribute version' 'contribute is not installed'
+  fail_check 'contribute token' 'contribute is not installed'
+else
+  printf 'ok tool contribute: %s\n' "$contribute_path"
+  if [ -z "$node_path" ]; then
+    fail_check 'contribute version' 'node is required to read the installed version'
+  else
+    contribute_version_result=$(node -e '
+      const fs = require("node:fs");
+      const contents = fs.readFileSync(process.argv[1]).toString("latin1");
+      const version = contents.match(/(?:^|\n)mod\tgithub\.com\/ivanov-gv\/contribute\t([^\t\n]+)\t/)?.[1];
+      const parsedVersion = version?.match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+      if (!parsedVersion) {
+        process.stdout.write("unknown");
+      } else {
+        const versionParts = parsedVersion.slice(1, 4).map(BigInt);
+        const minimumParts = [0n, 0n, 7n];
+        let comparison = 0;
+        for (let index = 0; index < minimumParts.length; index++) {
+          if (versionParts[index] !== minimumParts[index]) {
+            comparison = versionParts[index] > minimumParts[index] ? 1 : -1;
+            break;
+          }
+        }
+        const isSupported = comparison > 0 || (comparison === 0 && !parsedVersion[4]);
+        process.stdout.write(`${isSupported ? "ok" : "old"}:${version}`);
+      }
+    ' "$contribute_path" 2>/dev/null)
+    case "$contribute_version_result" in
+      ok:*) printf 'ok contribute version: %s\n' "${contribute_version_result#ok:}" ;;
+      old:*) fail_check 'contribute version' "${contribute_version_result#old:} is older than v0.0.7" ;;
+      *) fail_check 'contribute version' 'cannot determine installed version' ;;
+    esac
+  fi
+  contribute_token=$(contribute token 2>/dev/null)
+  contribute_token_status=$?
+  case "$contribute_token_status:$contribute_token" in
+    0:ghs_?*) printf 'ok contribute token: app token (ghs_ prefix)\n' ;;
+    *) fail_check 'contribute token' 'expected an app token with the ghs_ prefix' ;;
+  esac
+  unset contribute_token
+fi
+
+if [ "${AGENTS_AUTHOR_ENV+x}" = x ]; then
+  author_env=$AGENTS_AUTHOR_ENV
+else
+  author_env="$HOME/.agents/author.env"
+fi
+if [ ! -f "$author_env" ]; then
+  fail_check 'commit identity' "missing file $author_env"
+elif [ -z "$node_path" ]; then
+  fail_check 'commit identity' 'node is required to check author.env variables'
+else
+  if node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const examplePath = path.resolve(path.dirname(process.argv[1]), "../../developer-subagents/author.env.example");
+    const expectedNames = [...fs.readFileSync(examplePath, "utf8").matchAll(/^\s*export\s+([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)]
+      .map(([, name]) => name);
+    const contents = fs.readFileSync(process.argv[2], "utf8");
+    const missingNames = expectedNames.filter(name => {
+      const assignmentPattern = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*(.*?)\\s*$`, "gm");
+      const assignments = [...contents.matchAll(assignmentPattern)];
+      if (!assignments.length) return true;
+      const assignedValue = assignments[assignments.length - 1][1].replace(/\s+#.*$/, "").trim();
+      const emptySingleQuotedValue = assignedValue.length === 2 &&
+        assignedValue.charCodeAt(0) === 39 && assignedValue.charCodeAt(1) === 39;
+      return !assignedValue || emptySingleQuotedValue || assignedValue === "\"\"";
+    });
+    if (!expectedNames.length || missingNames.length) process.exitCode = 1;
+  ' "$0" "$author_env" 2>/dev/null; then
+    printf 'ok commit identity: %s (author.env.example variables set)\n' "$author_env"
+  else
+    fail_check 'commit identity' 'missing required variables from author.env.example'
+  fi
 fi
 
 version_reference=
@@ -249,11 +341,47 @@ for developer_cli in junie agy opencode claude; do
     printf 'ok tool %s: %s\n' "$developer_cli" "$developer_cli_path"
     developer_cli_found=1
   else
-    printf 'skip tool %s: not found\n' "$developer_cli"
+    warn_check "tool $developer_cli" 'missing'
   fi
 done
 if [ "$developer_cli_found" -eq 0 ]; then
   fail_check 'developer CLIs' 'none found'
+fi
+
+docker_path=$(command -v docker 2>/dev/null) || docker_path=
+if [ -z "$docker_path" ]; then
+  warn_check 'tool docker' 'missing'
+else
+  printf 'ok tool docker: %s\n' "$docker_path"
+fi
+
+npx_path=$(command -v npx 2>/dev/null) || npx_path=
+if [ -z "$npx_path" ]; then
+  warn_check 'playwright browsers' 'npx is missing'
+else
+  playwright_output=$(timeout 10 npx --no-install playwright install --list 2>/dev/null)
+  playwright_status=$?
+  if [ "$playwright_status" -ne 0 ]; then
+    warn_check 'playwright browsers' 'npx playwright could not list installed browsers'
+  else
+    playwright_browsers=$(printf '%s\n' "$playwright_output" | node -e '
+      const output = require("node:fs").readFileSync(0, "utf8");
+      const browsers = new Set();
+      for (const line of output.split(/\r?\n/)) {
+        const browser = line.trim().match(/(?:^|\/)(chromium|firefox|webkit)(?:[-_][^\/\s]*)?$/)?.[1];
+        if (browser) browsers.add(browser);
+      }
+      process.stdout.write([...browsers].join(", "));
+    ' 2>/dev/null)
+    playwright_parse_status=$?
+    if [ "$playwright_parse_status" -ne 0 ]; then
+      warn_check 'playwright browsers' 'cannot parse installed browser list'
+    elif [ -z "$playwright_browsers" ]; then
+      warn_check 'playwright browsers' 'none installed'
+    else
+      printf 'ok playwright browsers: %s\n' "$playwright_browsers"
+    fi
+  fi
 fi
 
 versions=
