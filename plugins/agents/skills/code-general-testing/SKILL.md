@@ -23,6 +23,7 @@ Project instructions win where they differ: follow them and report the conflict 
   and brittle.
 - **TEST-9** Reproduce a bug on real input before fixing it: a recording of the real events, the reporter's device or
   data, and the library's defaults for comparison. A test built from your own guess of the cause only confirms the guess.
+- **TEST-10** Browser tests wait for an observable condition; never use fixed sleeps such as `waitForTimeout`.
 
 ## Workflow
 

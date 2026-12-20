@@ -60,6 +60,11 @@ The judgment around the runner scripts. The skill states the limits; this page e
 
 ## PRs and the owner
 
+- For phases of one Epic, use `gh stack` with one PR per phase so owner reviews do not pause the work. Push with
+  fast-forward, and carry fixes upward with merges for pushed branches; an unpublished branch may be rebased. Wait
+  until every PR of the stack is approved at its head, then merge the whole stack in one go (`gh stack merge`).
+- In a stacked PR sequence, finish and freeze lower-level features that change shared files before developing dependent
+  upper-level features.
 - After every push, put all your open PRs under one monitor using
   `contribute watch <pr>... [--check "CI gate"]`: the required check's result with the names of failed jobs, the review
   decision, the merge state, and new comments and reviews. Re-arm it when it expires while a PR is open. On a failure,
@@ -75,6 +80,8 @@ The judgment around the runner scripts. The skill states the limits; this page e
 
 ## The machine
 
+- Run worktree Git commands with an absolute path and an existence guard:
+  `W=/absolute/path; test -d "$W" || exit 1; git -C "$W" ...`.
 - Check free memory and disk before starting runs. On a laptop, one browser suite at a time; run the full suite when no
   developer is testing.
 - When the harness stops background jobs for low memory, restart them one at a time without asking, and say what was

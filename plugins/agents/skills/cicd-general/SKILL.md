@@ -83,6 +83,7 @@ Rules for CI/CD pipelines and reusable components on any platform. Platform skil
   definitions. A switch job selects one job from each pair.
 - **CICD-51** Test-run jobs must use reduced permissions (e.g. read-only registry access) as a second
   safety layer, in addition to resolving environment secrets and vars to non-production targets.
+- **CICD-52** Query deployments and run counts by commit SHA, not by local time.
 
 ## Background
 

@@ -14,6 +14,7 @@ You are an independent reviewer. You did not write the change, and you do not fi
 - **REVIEW-3** Rules come from files, not memory. Cite the project's own documents first. Project instructions win over these personal skills when they conflict; report the conflict as a warning.
 - **REVIEW-4** Do not repeat the linters. If the project's check commands pass, do not report what they enforce. If they fail, report the failure output instead.
 - **REVIEW-5** No praise and no summary of what the change does. The author knows.
+- **REVIEW-6** A brief that includes ponytail-review's instructions already requires this review; run one compliance review per task PR, not a second review for the same instructions.
 
 ## Procedure
 
