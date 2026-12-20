@@ -165,6 +165,10 @@ if (!sessionStartHooks.some(entry => entry.matcher === 'compact' &&
     entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-limits.mjs"'))) {
   fail(`${hooksFile}: must run session-limits.mjs for compact SessionStart`);
 }
+if (!sessionStartHooks.some(entry => entry.matcher === 'startup' &&
+    entry.hooks?.some(hook => hook.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-check.mjs"' && hook.timeout === 3))) {
+  fail(`${hooksFile}: must run session-check.mjs for startup SessionStart with a 3-second timeout`);
+}
 
 // Compliance reviewer: a Claude plugin agent and a Codex agent file (Codex plugins cannot ship agents), both read-only wrappers of the skill.
 const reviewerMd = read('plugins/agents/agents/compliance-reviewer.md');
@@ -1800,6 +1804,10 @@ try {
   fs.mkdirSync(doctorHome);
   fs.mkdirSync(doctorToolsDirectory);
   fs.mkdirSync(doctorDeveloperDirectory);
+  const authorEnvExamplePath = path.join(plugin, 'skills/developer-subagents/author.env.example');
+  const doctorAuthorEnvPath = path.join(doctorHome, '.agents/author.env');
+  fs.mkdirSync(path.dirname(doctorAuthorEnvPath), {recursive: true});
+  fs.copyFileSync(authorEnvExamplePath, doctorAuthorEnvPath);
 
   const findExecutable = executableName => {
     for (const directory of process.env.PATH.split(path.delimiter)) {
@@ -1813,7 +1821,7 @@ try {
   };
   const doctorToolPaths = new Map([
     ['node', process.execPath],
-    ...['git', 'sort', 'tail', 'timeout'].map(executableName => [executableName, findExecutable(executableName)]),
+    ...['bash', 'env', 'git', 'sort', 'tail', 'timeout'].map(executableName => [executableName, findExecutable(executableName)]),
   ]);
   let doctorToolsReady = true;
   for (const [executableName, executablePath] of doctorToolPaths) {
@@ -1824,6 +1832,24 @@ try {
     }
     fs.symlinkSync(executablePath, path.join(doctorToolsDirectory, executableName));
   }
+  for (const executableName of ['gh', 'jq']) {
+    const executablePath = path.join(doctorToolsDirectory, executableName);
+    fs.writeFileSync(executablePath, '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(executablePath, 0o755);
+  }
+  const contributeStubPath = path.join(doctorToolsDirectory, 'contribute');
+  const writeContributeStub = version => {
+    fs.writeFileSync(contributeStubPath, `#!/bin/sh
+case "$1" in
+  token) printf '%s\\n' "$CONTRIBUTE_TOKEN" ;;
+  *) exit 0 ;;
+esac
+exit 0
+mod\tgithub.com/ivanov-gv/contribute\t${version}\th1:fixture
+`);
+    fs.chmodSync(contributeStubPath, 0o755);
+  };
+  writeContributeStub('v0.0.7');
   const claudePluginsDirectory = path.join(doctorHome, '.claude/plugins');
   const codexCacheDirectory = path.join(doctorHome, '.codex/plugins/cache/ivanov-gv/agents');
   const junieManifestPath = path.join(doctorHome, '.junie/extensions/github-ivanov-gv-agents/agents/.claude-plugin/plugin.json');
@@ -1854,8 +1880,20 @@ try {
   const timeoutLogPath = path.join(doctorFixtureDirectory, 'timeout-args.log');
   const timeoutStubPath = path.join(doctorDeveloperDirectory, 'timeout');
   const timeoutExecutable = findExecutable('timeout');
-  fs.writeFileSync(timeoutStubPath, `#!/bin/sh\nprintf '%s\\n' "$*" > "$TIMEOUT_LOG"\nexec "${timeoutExecutable}" "$@"\n`);
+  fs.writeFileSync(timeoutStubPath, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$TIMEOUT_LOG"\nexec "${timeoutExecutable}" "$@"\n`);
   fs.chmodSync(timeoutStubPath, 0o755);
+  const npxStubPath = path.join(doctorDeveloperDirectory, 'npx');
+  fs.writeFileSync(npxStubPath, `#!/bin/sh
+printf '%s\\n' \
+  'Playwright version: 1.56.1' \
+  '  Browsers:' \
+  '    /home/fixture/.cache/ms-playwright/chromium-1194' \
+  '    /home/fixture/.cache/ms-playwright/firefox-1509' \
+  '    /home/fixture/.cache/ms-playwright/ffmpeg-1011' \
+  '  References:' \
+  '    /home/fixture/project/node_modules/playwright-core'
+`);
+  fs.chmodSync(npxStubPath, 0o755);
   const opencodeStubPath = path.join(doctorHome, '.opencode/bin/opencode');
   fs.mkdirSync(path.dirname(opencodeStubPath), {recursive: true});
   fs.writeFileSync(opencodeStubPath, '#!/bin/sh\nexit 0\n');
@@ -1866,26 +1904,109 @@ try {
       ...process.env,
       HOME: doctorHome,
       PATH: developerToolsPath ? [developerToolsPath, doctorToolsDirectory].join(path.delimiter) : doctorToolsDirectory,
+      CONTRIBUTE_TOKEN: 'ghs_fixture_token_value',
       ...overrides,
     };
     if (!Object.hasOwn(overrides, 'OPENCODE')) delete environment.OPENCODE;
+    if (!Object.hasOwn(overrides, 'AGENTS_AUTHOR_ENV')) delete environment.AGENTS_AUTHOR_ENV;
     return spawnSync(doctorScript, args, {encoding: 'utf8', env: environment});
   };
   if (doctorToolsReady) {
     const matchingVersionsRun = runDoctor(doctorDeveloperDirectory, [], {TIMEOUT_LOG: timeoutLogPath});
     const matchingVersionsLine = 'ok versions: claude=2.14.0, codex=2.14.0, junie=2.14.0, antigravity=2.14.0';
     const matchingVersionOutput = matchingVersionsRun.stdout.split('\n');
-    if (matchingVersionsRun.error || matchingVersionsRun.status !== 0 ||
-        !matchingVersionOutput.includes(matchingVersionsLine) ||
-        !matchingVersionOutput.includes('ok plugin claude: 2.14.0') ||
-        !matchingVersionOutput.includes('ok plugin codex: 2.14.0') ||
-        !matchingVersionOutput.includes('ok plugin junie: 2.14.0') ||
-        !matchingVersionOutput.includes('ok plugin antigravity: 2.14.0') ||
-        !matchingVersionOutput.includes(`ok tool opencode: ${opencodeStubPath}`)) {
-      fail(`doctor matching-versions fixture must pass with the highest Codex version: ${matchingVersionsRun.error ?? `exit ${matchingVersionsRun.status}: ${matchingVersionsRun.stdout.trim()} ${matchingVersionsRun.stderr.trim()}`}`);
+    const missingMatchingVersionChecks = [
+      !matchingVersionOutput.includes(matchingVersionsLine) && 'matching harness versions',
+      ...['claude', 'codex', 'junie', 'antigravity'].filter(harness =>
+        !matchingVersionOutput.includes(`ok plugin ${harness}: 2.14.0`)),
+      !matchingVersionOutput.includes(`ok tool opencode: ${opencodeStubPath}`) && 'opencode path',
+      ...['gh', 'jq', 'contribute'].filter(tool => !matchingVersionOutput.some(line => line.startsWith(`ok tool ${tool}:`))),
+      !matchingVersionOutput.includes('ok contribute version: v0.0.7') && 'contribute version',
+      !matchingVersionOutput.includes('ok contribute token: app token (ghs_ prefix)') && 'app token status',
+      !matchingVersionOutput.some(line => line.startsWith('ok commit identity:')) && 'commit identity',
+      !matchingVersionOutput.includes('ok playwright browsers: chromium, firefox') && 'Playwright browser list',
+      !matchingVersionOutput.includes('warn tool docker: missing') && 'optional Docker warning',
+      matchingVersionsRun.stdout.includes('ghs_fixture_token_value') && 'token secrecy',
+    ].filter(Boolean);
+    if (matchingVersionsRun.error || matchingVersionsRun.status !== 0 || missingMatchingVersionChecks.length) {
+      fail(`doctor matching-versions fixture must pass with the highest Codex version${missingMatchingVersionChecks.length ? `; missing checks: ${missingMatchingVersionChecks.join(', ')}` : ''}: ${matchingVersionsRun.error ?? `exit ${matchingVersionsRun.status}: ${matchingVersionsRun.stdout.trim()} ${matchingVersionsRun.stderr.trim()}`}`);
     }
-    if (!fs.existsSync(timeoutLogPath) || fs.readFileSync(timeoutLogPath, 'utf8') !== '20 agy plugin list\n') {
-      fail('doctor Antigravity fixture must run agy plugin list under timeout 20');
+    if (!fs.existsSync(timeoutLogPath) || fs.readFileSync(timeoutLogPath, 'utf8') !==
+        '20 agy plugin list\n10 npx --no-install playwright install --list\n') {
+      fail('doctor fixture must run Antigravity and Playwright checks under bounded timeouts');
+    }
+
+    const missingAuthorEnvPath = path.join(doctorHome, '.agents/missing-author.env');
+    const missingAuthorEnvRun = runDoctor(doctorDeveloperDirectory, [], {AGENTS_AUTHOR_ENV: missingAuthorEnvPath});
+    if (missingAuthorEnvRun.error || missingAuthorEnvRun.status !== 1 ||
+        !missingAuthorEnvRun.stdout.includes(`fail commit identity: missing file ${missingAuthorEnvPath}`)) {
+      fail(`doctor missing-author-file fixture must fail: ${missingAuthorEnvRun.error ?? `exit ${missingAuthorEnvRun.status}: ${missingAuthorEnvRun.stdout.trim()} ${missingAuthorEnvRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(doctorAuthorEnvPath, [
+      "export GIT_AUTHOR_NAME='Fixture bot' GIT_AUTHOR_EMAIL='fixture-author@example.com'",
+      "export GIT_COMMITTER_NAME='Fixture bot' GIT_COMMITTER_EMAIL='fixture-committer@example.com'",
+      '',
+    ].join('\n'));
+    const multilineAuthorEnvRun = runDoctor(doctorDeveloperDirectory);
+    if (multilineAuthorEnvRun.error || multilineAuthorEnvRun.status !== 0 ||
+        !multilineAuthorEnvRun.stdout.includes(`ok commit identity: ${doctorAuthorEnvPath} (author.env.example variables set)`) ||
+        multilineAuthorEnvRun.stdout.includes('Fixture bot') ||
+        multilineAuthorEnvRun.stdout.includes('fixture-author@example.com') ||
+        multilineAuthorEnvRun.stdout.includes('fixture-committer@example.com')) {
+      fail(`doctor multiline-author-file fixture must pass without printing identity values: ${multilineAuthorEnvRun.error ?? `exit ${multilineAuthorEnvRun.status}: ${multilineAuthorEnvRun.stdout.trim()} ${multilineAuthorEnvRun.stderr.trim()}`}`);
+    }
+    fs.writeFileSync(doctorAuthorEnvPath, [
+      "export GIT_AUTHOR_NAME='Fixture bot' GIT_AUTHOR_EMAIL=''",
+      "export GIT_COMMITTER_NAME='Fixture bot' GIT_COMMITTER_EMAIL='fixture-committer@example.com'",
+      '',
+    ].join('\n'));
+    const emptyAuthorEmailRun = runDoctor(doctorDeveloperDirectory);
+    if (emptyAuthorEmailRun.error || emptyAuthorEmailRun.status !== 1 ||
+        !emptyAuthorEmailRun.stdout.includes('fail commit identity: empty or missing GIT_AUTHOR_EMAIL') ||
+        emptyAuthorEmailRun.stdout.includes('Fixture bot') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_AUTHOR_NAME') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_COMMITTER_NAME') ||
+        emptyAuthorEmailRun.stdout.includes('GIT_COMMITTER_EMAIL') ||
+        emptyAuthorEmailRun.stdout.includes('fixture-committer@example.com')) {
+      fail(`doctor empty-author-variable fixture must name only GIT_AUTHOR_EMAIL: ${emptyAuthorEmailRun.error ?? `exit ${emptyAuthorEmailRun.status}: ${emptyAuthorEmailRun.stdout.trim()} ${emptyAuthorEmailRun.stderr.trim()}`}`);
+    }
+    fs.copyFileSync(authorEnvExamplePath, doctorAuthorEnvPath);
+
+    writeContributeStub('v0.0.6');
+    const oldContributeRun = runDoctor(doctorDeveloperDirectory);
+    if (oldContributeRun.error || oldContributeRun.status !== 1 ||
+        !oldContributeRun.stdout.includes('fail contribute version: v0.0.6 is older than v0.0.7')) {
+      fail(`doctor old-contribute fixture must fail: ${oldContributeRun.error ?? `exit ${oldContributeRun.status}: ${oldContributeRun.stdout.trim()} ${oldContributeRun.stderr.trim()}`}`);
+    }
+    writeContributeStub('v0.0.7');
+
+    const invalidContributeToken = 'ghp_fixture_token_must_not_appear';
+    const invalidContributeTokenRun = runDoctor(doctorDeveloperDirectory, [], {CONTRIBUTE_TOKEN: invalidContributeToken});
+    if (invalidContributeTokenRun.error || invalidContributeTokenRun.status !== 1 ||
+        !invalidContributeTokenRun.stdout.includes('fail contribute token: expected an app token with the ghs_ prefix') ||
+        `${invalidContributeTokenRun.stdout}${invalidContributeTokenRun.stderr}`.includes(invalidContributeToken)) {
+      fail(`doctor invalid-contribute-token fixture must fail without printing its token: ${invalidContributeTokenRun.error ?? `exit ${invalidContributeTokenRun.status}: ${invalidContributeTokenRun.stdout.trim()} ${invalidContributeTokenRun.stderr.trim()}`}`);
+    }
+    for (const requiredTool of ['gh', 'jq']) {
+      const requiredToolStubPath = path.join(doctorToolsDirectory, requiredTool);
+      const requiredToolStub = fs.readFileSync(requiredToolStubPath, 'utf8');
+      fs.rmSync(requiredToolStubPath);
+      const missingRequiredToolRun = runDoctor(doctorDeveloperDirectory);
+      fs.writeFileSync(requiredToolStubPath, requiredToolStub);
+      fs.chmodSync(requiredToolStubPath, 0o755);
+      if (missingRequiredToolRun.error || missingRequiredToolRun.status !== 1 ||
+          !missingRequiredToolRun.stdout.includes(`fail tool ${requiredTool}: not found`)) {
+        fail(`doctor missing-${requiredTool} fixture must fail: ${missingRequiredToolRun.error ?? `exit ${missingRequiredToolRun.status}: ${missingRequiredToolRun.stdout.trim()} ${missingRequiredToolRun.stderr.trim()}`}`);
+      }
+    }
+    const contributeStub = fs.readFileSync(contributeStubPath, 'utf8');
+    fs.rmSync(contributeStubPath);
+    const missingContributeRun = runDoctor(doctorDeveloperDirectory);
+    fs.writeFileSync(contributeStubPath, contributeStub);
+    fs.chmodSync(contributeStubPath, 0o755);
+    if (missingContributeRun.error || missingContributeRun.status !== 1 ||
+        !missingContributeRun.stdout.includes('fail tool contribute: not found')) {
+      fail(`doctor missing-contribute fixture must fail: ${missingContributeRun.error ?? `exit ${missingContributeRun.status}: ${missingContributeRun.stdout.trim()} ${missingContributeRun.stderr.trim()}`}`);
     }
 
     fs.rmSync(codexCacheDirectory, {recursive: true, force: true});
@@ -2387,9 +2508,15 @@ const hookFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-prote
 try {
   const hookWorktree = path.join(hookFixtureDirectory, 'worktree');
   const gateTemporaryDirectory = path.join(hookFixtureDirectory, 'tmp');
+  const sessionHookToolsDirectory = path.join(hookFixtureDirectory, 'session-tools');
   const hookScripts = path.join(plugin, 'hooks');
   fs.mkdirSync(hookWorktree);
   fs.mkdirSync(gateTemporaryDirectory);
+  fs.mkdirSync(sessionHookToolsDirectory);
+  const sessionAuthorName = 'fixture-app[bot]';
+  const sessionAppName = sessionAuthorName.slice(0, -'[bot]'.length);
+  const sessionAuthorEnvPath = path.join(hookFixtureDirectory, 'author.env');
+  fs.writeFileSync(sessionAuthorEnvPath, `export GIT_AUTHOR_NAME='${sessionAuthorName}'\n`);
   const hookGitInit = spawnSync('git', ['init', '--quiet', hookWorktree], {encoding: 'utf8'});
   if (hookGitInit.error || hookGitInit.status !== 0) {
     fail(`hook fixtures could not initialize a scratch git worktree: ${hookGitInit.error ?? hookGitInit.stderr}`);
@@ -2421,9 +2548,9 @@ try {
       fs.mkdirSync(path.join(hookWorktree, 'src'));
       fs.writeFileSync(path.join(hookWorktree, 'src/a.js'), 'export {}\n');
 
-      const runHook = (script, payload) => spawnSync(process.execPath, [path.join(hookScripts, script)], {
+      const runHook = (script, payload, environmentOverrides = {}) => spawnSync(process.execPath, [path.join(hookScripts, script)], {
         cwd: hookWorktree,
-        env: {...process.env, AGENTS_DEVELOPER_WORKTREE: '', TMPDIR: gateTemporaryDirectory},
+        env: {...process.env, AGENTS_DEVELOPER_WORKTREE: '', TMPDIR: gateTemporaryDirectory, ...environmentOverrides},
         input: JSON.stringify(payload),
         encoding: 'utf8',
       });
@@ -2601,6 +2728,109 @@ try {
           !compactRun.stdout.startsWith('Context was compacted: these limits still apply.\n## Size the step') ||
           !compactRun.stdout.includes('## Write the task') || compactRun.stdout.includes('## Review by evidence')) {
         fail(`session-limits compact fixture must print only the requested sections: ${compactRun.error ?? `exit ${compactRun.status}: ${compactRun.stdout.trim()} ${compactRun.stderr.trim()}`}`);
+      }
+
+      const memoryStubPath = path.join(sessionHookToolsDirectory, 'free');
+      fs.writeFileSync(memoryStubPath, `#!/bin/sh
+printf '%s\\n' \
+  '               total        used        free      shared  buff/cache   available' \
+  'Mem:      8589934592  6442450944 2147483648           0           0  2147483648' \
+  'Swap:               0           0           0'
+`);
+      fs.chmodSync(memoryStubPath, 0o755);
+      const diskStubPath = path.join(sessionHookToolsDirectory, 'df');
+      fs.writeFileSync(diskStubPath, `#!/bin/sh
+printf '%s\\n' \
+  'Filesystem  1024-blocks     Used Available Capacity Mounted on' \
+  '/dev/fixture   10000000  5800000   4194304      59% /'
+`);
+      fs.chmodSync(diskStubPath, 0o755);
+      const ghStubPath = path.join(sessionHookToolsDirectory, 'gh');
+      fs.writeFileSync(ghStubPath, `#!/bin/sh
+if [ "$5" != '--app' ] || [ "$6" != "$SESSION_EXPECTED_APP_NAME" ]; then
+  printf 'expected gh --app %s\\n' "$SESSION_EXPECTED_APP_NAME" >&2
+  exit 2
+fi
+printf '%s\\n' "$*" > "$SESSION_GH_ARGS_PATH"
+if [ "$SESSION_GH_FAIL" = 1 ]; then
+  printf '%s\\n' 'fixture GitHub failure' >&2
+  exit 1
+fi
+printf '%s\\n' "$SESSION_PULL_REQUESTS"
+`);
+      fs.chmodSync(ghStubPath, 0o755);
+      const sessionPullRequest = {
+        number: 41,
+        title: 'Fixture\npull request',
+        reviewDecision: 'APPROVED',
+        url: 'https://github.com/ivanov-gv/agents/pull/41',
+      };
+      const ghArgumentsPath = path.join(hookFixtureDirectory, 'gh-arguments.log');
+      const sessionHookEnvironment = {
+        PATH: [sessionHookToolsDirectory, process.env.PATH].join(path.delimiter),
+        AGENTS_AUTHOR_ENV: sessionAuthorEnvPath,
+        SESSION_GH_ARGS_PATH: ghArgumentsPath,
+        SESSION_EXPECTED_APP_NAME: sessionAppName,
+        SESSION_PULL_REQUESTS: JSON.stringify([sessionPullRequest]),
+      };
+      const sessionStartPayload = {cwd: hookWorktree, hook_event_name: 'SessionStart', source: 'startup'};
+      const sessionCheckRun = runHook('session-check.mjs', sessionStartPayload, sessionHookEnvironment);
+      const sessionCheckLines = sessionCheckRun.stdout.trim().split('\n');
+      if (sessionCheckRun.error || sessionCheckRun.status !== 0 || sessionCheckRun.stderr !== '' ||
+          sessionCheckLines.length !== 4 ||
+          !sessionCheckLines[0].includes('memory available 2.0 GiB') || !sessionCheckLines[0].includes('warn < 3 GiB') ||
+          !sessionCheckLines[1].includes('disk available 4.0 GiB') || !sessionCheckLines[1].includes('warn < 5 GiB') ||
+          !sessionCheckLines[2].includes('PR #41 APPROVED Fixture pull request https://github.com/ivanov-gv/agents/pull/41') ||
+          !sessionCheckLines[3].includes('run dev-availability.sh before the first developer run')) {
+        fail(`session-check startup fixture must print memory, disk, PR decision, and reminder lines: ${sessionCheckRun.error ?? `exit ${sessionCheckRun.status}: ${sessionCheckRun.stdout.trim()} ${sessionCheckRun.stderr.trim()}`}`);
+      }
+      if (!fs.existsSync(ghArgumentsPath) ||
+          fs.readFileSync(ghArgumentsPath, 'utf8').trim() !==
+            `pr list --state open --app ${sessionAppName} --json number,title,reviewDecision,url --limit 1000`) {
+        fail('session-check fixture must query the current repository for app-authored open PR review decisions');
+      }
+      const emptyPullRequestCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        SESSION_PULL_REQUESTS: '[]',
+      });
+      if (emptyPullRequestCheck.error || emptyPullRequestCheck.status !== 0 || emptyPullRequestCheck.stderr !== '' ||
+          !emptyPullRequestCheck.stdout.includes('session check: app-authored open PRs: none') ||
+          !emptyPullRequestCheck.stdout.includes('run dev-availability.sh before the first developer run')) {
+        fail(`session-check empty-PR fixture must report none and retain the reminder: ${emptyPullRequestCheck.error ?? `exit ${emptyPullRequestCheck.status}: ${emptyPullRequestCheck.stdout.trim()} ${emptyPullRequestCheck.stderr.trim()}`}`);
+      }
+      const missingIdentityCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        AGENTS_AUTHOR_ENV: path.join(hookFixtureDirectory, 'missing-author.env'),
+      });
+      if (missingIdentityCheck.error || missingIdentityCheck.status !== 0 || missingIdentityCheck.stderr !== '' ||
+          !missingIdentityCheck.stdout.includes('session check: open app PRs skipped (no bot identity)')) {
+        fail(`session-check missing-author-file fixture must skip only app PRs: ${missingIdentityCheck.error ?? `exit ${missingIdentityCheck.status}: ${missingIdentityCheck.stdout.trim()} ${missingIdentityCheck.stderr.trim()}`}`);
+      }
+      const nonBotAuthorEnvPath = path.join(hookFixtureDirectory, 'non-bot-author.env');
+      fs.writeFileSync(nonBotAuthorEnvPath, "export GIT_AUTHOR_NAME='Fixture identity'\n");
+      const nonBotIdentityCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        AGENTS_AUTHOR_ENV: nonBotAuthorEnvPath,
+      });
+      if (nonBotIdentityCheck.error || nonBotIdentityCheck.status !== 0 || nonBotIdentityCheck.stderr !== '' ||
+          !nonBotIdentityCheck.stdout.includes('session check: open app PRs skipped (no bot identity)')) {
+        fail(`session-check non-bot identity fixture must skip only app PRs: ${nonBotIdentityCheck.error ?? `exit ${nonBotIdentityCheck.status}: ${nonBotIdentityCheck.stdout.trim()} ${nonBotIdentityCheck.stderr.trim()}`}`);
+      }
+      const ignoredSessionCheck = runHook('session-check.mjs', {...sessionStartPayload, source: 'compact'}, sessionHookEnvironment);
+      assertHookAllowed(ignoredSessionCheck, 'session-check ignores compact SessionStart');
+      fs.writeFileSync(developerRunMarker, `${process.pid}\n`);
+      const developerSessionCheck = runHook('session-check.mjs', sessionStartPayload, sessionHookEnvironment);
+      fs.rmSync(developerRunMarker);
+      assertHookAllowed(developerSessionCheck, 'session-check skips developer runs');
+      const failedSessionCheck = runHook('session-check.mjs', sessionStartPayload, {
+        ...sessionHookEnvironment,
+        SESSION_GH_FAIL: '1',
+      });
+      if (failedSessionCheck.error || failedSessionCheck.status !== 0 || failedSessionCheck.stderr !== '' ||
+          !failedSessionCheck.stdout.includes('session check: memory available 2.0 GiB') ||
+          !failedSessionCheck.stdout.includes('session check: disk available 4.0 GiB') ||
+          !failedSessionCheck.stdout.includes('session check: open app PRs skipped (gh failed)')) {
+        fail(`session-check gh failure fixture must retain memory and disk lines and skip only app PRs: ${failedSessionCheck.error ?? `exit ${failedSessionCheck.status}: ${failedSessionCheck.stdout.trim()} ${failedSessionCheck.stderr.trim()}`}`);
       }
     }
   }
