@@ -2,7 +2,7 @@
 
 Personal engineering guidelines packaged as one plugin for Claude Code and Codex, so the same skills and rules apply in every project.
 
-## TL;DR
+## Install
 
 ```bash
 # Claude Code
@@ -15,12 +15,11 @@ codex plugin add agents@ivanov-gv
 git clone https://github.com/ivanov-gv/agents.git && ./agents/install.sh --codex-agents   # the reviewer agent
 ```
 
-Update after a release: `/plugin marketplace update ivanov-gv` in Claude Code, or `codex plugin marketplace upgrade` in Codex (and re-run `install.sh --codex-agents` if the reviewer changed).
+After a release, update the native marketplace install with `/plugin marketplace update ivanov-gv` in Claude Code or `codex plugin marketplace upgrade` in Codex.
 
-Developer harnesses keep their own copies, and an old copy silently lacks newer rules. After each release, update every one you use and compare its `version` with this repository's:
+For local developer harnesses, run `./install.sh --developers` from a checkout of the release. It refreshes Junie's plugin copy, installs Antigravity from committed `HEAD`, and updates the Codex reviewer. Commit the release first so Antigravity archives the intended version; set `JUNIE_HOME` to override Junie's default `~/.junie` root. `--junie` replaces the files of an already-added Junie marketplace copy (`github-ivanov-gv-agents` in `~/.junie/extensions/marketplaces.json`); it does not register a marketplace. To install only one, use `./install.sh --junie`, `./install.sh --antigravity`, or `./install.sh --codex-agents`.
 
-- Junie: its copy is a plain copy of its marketplace clone. `git -C ~/.junie/extensions/marketplaces/ivanov-gv/agents pull --ff-only`, then `rsync -a --delete ~/.junie/extensions/marketplaces/ivanov-gv/agents/plugins/agents/ ~/.junie/extensions/github-ivanov-gv-agents/agents/`.
-- Antigravity, in a clone of this repository after `git fetch`: `git archive origin/main plugins/agents | tar -x -C <empty dir>`, then `agy plugin install <empty dir>/plugins/agents`; check with `agy plugin list`.
+`plugins/agents/skills/project-setup/scripts/doctor.sh` compares harness versions and prints the repair command for each mismatch. Run its `./install.sh` commands from the repository root.
 
 Developer runner controls and commit-message handling: [developer-subagents](plugins/agents/skills/developer-subagents/SKILL.md).
 

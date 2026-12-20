@@ -74,6 +74,8 @@ Not checked: <what you could not see, such as branch protection>.
 
 ## The machine: doctor
 
-`scripts/doctor.sh` checks that every harness on this machine has the same plugin version and that the tools the
-runners need are installed. Run it after a release and before the first developer run on a machine; it prints one
-line per check and exits 1 when a check fails.
+`scripts/doctor.sh` checks that every installed harness on this machine has the same plugin version and that the tools
+the runners need are installed. Run it after a release and before the first developer run on a machine; it prints one
+line per check and exits 1 when a check fails. On a version mismatch it prints the repair command for each harness
+that differs from the first detected version; pass `--expect <version>` to compare against a known release instead.
+Codex is compared by its plugin cache, so its fix is `codex plugin marketplace upgrade`. Run the printed installer commands from the repository root.

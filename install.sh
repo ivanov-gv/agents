@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# install.sh — copies skills for agents without plugin support (OpenCode, raw setups), path-scoped
-# Claude rules for one project, and the Codex compliance reviewer (Codex plugins cannot ship agents).
+# install.sh — copies skills for agents without plugin support (OpenCode, raw setups), developer harness plugins,
+# path-scoped Claude rules for one project, and the Codex compliance reviewer (Codex plugins cannot ship agents).
 #
-# Usage: ./install.sh [--target DIR] [--claude-rules] [--codex-agents]
+# Usage: ./install.sh [--target DIR] [--claude-rules] [--junie] [--antigravity] [--developers] [--codex-agents]
 #   --target DIR     project to install into (default: current directory)
 #   --claude-rules   also write .claude/rules/<skill>.md with `paths` frontmatter from
 #                    plugins/agents/guidelines.json, so Claude Code loads them by path
-#   --codex-agents   only install the Codex compliance_reviewer agent into ${CODEX_HOME:-~/.codex}/agents
-#                    (personal, every project); skips everything else
+#   --junie          replace this plugin's copy in ${JUNIE_HOME:-~/.junie}/extensions/github-ivanov-gv-agents/agents
+#   --antigravity    install plugins/agents from HEAD with `agy plugin install` (requires agy)
+#   --developers     install Junie, Antigravity and the Codex compliance reviewer
+#   --codex-agents   install the Codex compliance_reviewer agent into ${CODEX_HOME:-~/.codex}/agents
+#                    (personal, every project); when used alone, skips everything else
 #
 # Copies skills and their references to DIR/.agents/skills/, plus the docs index to DIR/.agents/docs/. Safe to re-run; overwrites only files it owns.
 
@@ -18,23 +21,75 @@ PLUGIN_DIR="${REPO_DIR}/plugins/agents"
 TARGET_DIR="${PWD}"
 CLAUDE_RULES=0
 CODEX_AGENTS=0
+JUNIE=0
+ANTIGRAVITY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --target) TARGET_DIR="$2"; shift 2 ;;
     --claude-rules) CLAUDE_RULES=1; shift ;;
     --codex-agents) CODEX_AGENTS=1; shift ;;
+    --junie) JUNIE=1; shift ;;
+    --antigravity) ANTIGRAVITY=1; shift ;;
+    --developers) JUNIE=1; ANTIGRAVITY=1; CODEX_AGENTS=1; shift ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
 
-if [[ "${CODEX_AGENTS}" == 1 ]]; then
-  agents_dir="${CODEX_HOME:-${HOME}/.codex}/agents"
+install_codex_agents() {
+  local agents_dir="${CODEX_HOME:-${HOME}/.codex}/agents"
   mkdir -p "${agents_dir}"
   cp "${PLUGIN_DIR}"/codex/agents/*.toml "${agents_dir}/"
   echo "  [codex agent] compliance_reviewer -> ${agents_dir}/compliance-reviewer.toml"
   echo "Done. It uses the compliance-review skill, so keep the agents plugin installed in Codex."
+}
+
+if [[ "${CODEX_AGENTS}" == 1 && "${JUNIE}" == 0 && "${ANTIGRAVITY}" == 0 ]]; then
+  install_codex_agents
+  exit 0
+fi
+
+if [[ "${ANTIGRAVITY}" == 1 ]] && ! command -v agy >/dev/null 2>&1; then
+  echo "agy not found; install the Antigravity CLI before using --antigravity" >&2
+  exit 1
+fi
+
+if [[ "${JUNIE}" == 1 ]]; then
+  junie_extension_dir="${JUNIE_HOME:-${HOME}/.junie}/extensions/github-ivanov-gv-agents"
+  junie_plugin_dir="${junie_extension_dir}/agents"
+  mkdir -p "${junie_extension_dir}"
+  junie_staging_dir="$(mktemp -d "${junie_extension_dir}/.agents.XXXXXXXX")"
+  trap 'rm -rf -- "${junie_staging_dir}"' EXIT
+  cp -R "${PLUGIN_DIR}/." "${junie_staging_dir}/"
+  junie_previous_dir="${junie_extension_dir}/.agents.previous"
+  rm -rf -- "${junie_previous_dir}"
+  [[ -e "${junie_plugin_dir}" ]] && mv "${junie_plugin_dir}" "${junie_previous_dir}"
+  if ! mv "${junie_staging_dir}" "${junie_plugin_dir}"; then
+    [[ -e "${junie_previous_dir}" ]] && mv "${junie_previous_dir}" "${junie_plugin_dir}"
+    exit 1
+  fi
+  rm -rf -- "${junie_previous_dir}"
+  trap - EXIT
+  echo "  [junie] ${junie_plugin_dir}"
+fi
+
+if [[ "${ANTIGRAVITY}" == 1 ]]; then
+  antigravity_archive_dir="$(mktemp -d)"
+  trap 'rm -rf -- "${antigravity_archive_dir}"' EXIT
+  git -C "${REPO_DIR}" archive HEAD plugins/agents | tar -x -C "${antigravity_archive_dir}"
+  agy plugin install "${antigravity_archive_dir}/plugins/agents"
+  rm -rf -- "${antigravity_archive_dir}"
+  trap - EXIT
+  echo "  [antigravity] installed plugins/agents from HEAD"
+fi
+
+if [[ "${CODEX_AGENTS}" == 1 ]]; then
+  install_codex_agents
+fi
+
+if [[ "${JUNIE}" == 1 || "${ANTIGRAVITY}" == 1 ]]; then
+  echo "Done."
   exit 0
 fi
 

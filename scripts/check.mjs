@@ -1554,6 +1554,135 @@ fi
 const installFixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-install-fixtures-'));
 try {
   const installScript = path.join(root, 'install.sh');
+  const installToolsDirectory = path.join(installFixtureDirectory, 'tools');
+  const agyStubDirectory = path.join(installFixtureDirectory, 'agy');
+  fs.mkdirSync(installToolsDirectory);
+  fs.mkdirSync(agyStubDirectory);
+  const pathDirectories = (process.env.PATH ?? '').split(path.delimiter);
+  const findInstallTool = executableName => {
+    for (const directory of pathDirectories) {
+      const executablePath = path.join(directory || '.', executableName);
+      try {
+        fs.accessSync(executablePath, fs.constants.X_OK);
+        return executablePath;
+      } catch {}
+    }
+    return '';
+  };
+  let installToolsReady = true;
+  for (const executableName of ['bash', 'cp', 'dirname', 'git', 'mkdir', 'mktemp', 'mv', 'rm', 'tar']) {
+    const executablePath = findInstallTool(executableName);
+    if (!executablePath) {
+      fail(`install fixture requires ${executableName}`);
+      installToolsReady = false;
+      continue;
+    }
+    fs.symlinkSync(executablePath, path.join(installToolsDirectory, executableName));
+  }
+  const runInstall = (args, overrides = {}) => spawnSync('bash', [installScript, ...args], {
+    encoding: 'utf8',
+    env: {...process.env, PATH: installToolsDirectory, ...overrides},
+  });
+
+  if (installToolsReady) {
+    const junieHome = path.join(installFixtureDirectory, 'junie-home');
+    const junieExtensionsDirectory = path.join(junieHome, 'extensions');
+    const juniePluginDirectory = path.join(junieExtensionsDirectory, 'github-ivanov-gv-agents/agents');
+    const junieMarketplaceDirectory = path.join(junieExtensionsDirectory, 'marketplaces/ivanov-gv/agents');
+    const junieMarketplacePath = path.join(junieExtensionsDirectory, 'marketplaces.json');
+    const junieExtensionsPath = path.join(junieExtensionsDirectory, 'extensions.json');
+    const junieMarketplaceUrl = 'https://github.com/ivanov-gv/agents';
+    fs.mkdirSync(junieMarketplaceDirectory, {recursive: true});
+    fs.mkdirSync(juniePluginDirectory, {recursive: true});
+    const junieMarketplace = {
+      'github-ivanov-gv-agents': {
+        source: {type: 'git', url: junieMarketplaceUrl},
+        installLocation: junieMarketplaceDirectory,
+        lastUpdated: '2026-12-05T18:50:37.979351485Z',
+        repoUrl: junieMarketplaceUrl,
+      },
+    };
+    const junieExtensions = {
+      'github-anthropics-claude-plugins-official': {
+        url: 'https://github.com/anthropics/claude-plugins-official',
+        extensions: ['gopls-lsp'],
+        source: {type: 'git', url: 'https://github.com/anthropics/claude-plugins-official'},
+      },
+    };
+    fs.writeFileSync(junieMarketplacePath, `${JSON.stringify(junieMarketplace, null, 4)}\n`);
+    fs.writeFileSync(junieExtensionsPath, `${JSON.stringify(junieExtensions, null, 4)}\n`);
+    const junieMarketplaceBefore = fs.readFileSync(junieMarketplacePath, 'utf8');
+    const junieExtensionsBefore = fs.readFileSync(junieExtensionsPath, 'utf8');
+    const unrelatedExtensionPath = path.join(junieExtensionsDirectory, 'other-plugin/keep.txt');
+    fs.mkdirSync(path.dirname(unrelatedExtensionPath), {recursive: true});
+    fs.writeFileSync(unrelatedExtensionPath, 'leave this extension alone\n');
+    const junieInstall = runInstall(['--junie'], {JUNIE_HOME: junieHome});
+    const junieManifestPath = path.join(juniePluginDirectory, '.claude-plugin/plugin.json');
+    const junieSkillPath = path.join(juniePluginDirectory, 'skills/code-general/SKILL.md');
+    if (junieInstall.error || junieInstall.status !== 0 || !fs.existsSync(junieManifestPath) || !fs.existsSync(junieSkillPath)) {
+      fail(`install fixture "--junie" must copy the plugin into Junie's extension tree: ${junieInstall.error ?? `exit ${junieInstall.status}: ${junieInstall.stdout.trim()} ${junieInstall.stderr.trim()}`}`);
+    } else {
+      const sourceManifest = JSON.parse(fs.readFileSync(path.join(plugin, '.claude-plugin/plugin.json'), 'utf8'));
+      const installedManifest = JSON.parse(fs.readFileSync(junieManifestPath, 'utf8'));
+      if (installedManifest.version !== sourceManifest.version) fail('install fixture "--junie" must copy the current plugin version');
+      const staleFilePath = path.join(juniePluginDirectory, 'stale-file');
+      fs.writeFileSync(staleFilePath, 'remove old plugin files');
+      const junieRepeatInstall = runInstall(['--junie'], {JUNIE_HOME: junieHome});
+      if (junieRepeatInstall.error || junieRepeatInstall.status !== 0 || fs.existsSync(staleFilePath) ||
+          !fs.existsSync(junieSkillPath) || fs.readFileSync(unrelatedExtensionPath, 'utf8') !== 'leave this extension alone\n' ||
+          fs.readFileSync(junieMarketplacePath, 'utf8') !== junieMarketplaceBefore ||
+          fs.readFileSync(junieExtensionsPath, 'utf8') !== junieExtensionsBefore) {
+        fail(`install fixture "--junie" must replace only its own copy idempotently: ${junieRepeatInstall.error ?? `exit ${junieRepeatInstall.status}: ${junieRepeatInstall.stdout.trim()} ${junieRepeatInstall.stderr.trim()}`}`);
+      }
+    }
+
+    const agyLogPath = path.join(installFixtureDirectory, 'agy-install.log');
+    const agyStubPath = path.join(agyStubDirectory, 'agy');
+    fs.writeFileSync(agyStubPath, [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$@" > "$AGY_LOG"',
+      '[ "$#" -eq 3 ] && [ "$1" = plugin ] && [ "$2" = install ] || { printf \'unexpected agy install arguments\\n\' >&2; exit 1; }',
+      'case "$3" in */plugins/agents) ;; *) printf \'archive target must end in /plugins/agents: %s\\n\' "$3" >&2; exit 1 ;; esac',
+      '[ -f "$3/.claude-plugin/plugin.json" ] && [ -f "$3/skills/code-general/SKILL.md" ] || { printf \'archive target is missing plugin files: %s\\n\' "$3" >&2; exit 1; }',
+    ].join('\n'));
+    fs.chmodSync(agyStubPath, 0o755);
+    const antigravityInstall = runInstall(['--antigravity'], {
+      AGY_LOG: agyLogPath,
+      PATH: [agyStubDirectory, installToolsDirectory].join(path.delimiter),
+    });
+    const antigravityInstallArguments = fs.existsSync(agyLogPath) ? fs.readFileSync(agyLogPath, 'utf8').trim().split('\n') : [];
+    if (antigravityInstall.error || antigravityInstall.status !== 0 || antigravityInstallArguments.length !== 3 ||
+        antigravityInstallArguments[0] !== 'plugin' || antigravityInstallArguments[1] !== 'install' || !antigravityInstallArguments[2].endsWith('/plugins/agents')) {
+      fail(`install fixture "--antigravity" must install an archive containing plugins/agents: ${antigravityInstall.error ?? `exit ${antigravityInstall.status}: ${antigravityInstall.stdout.trim()} ${antigravityInstall.stderr.trim()}`}`);
+    }
+    const missingAgyInstall = runInstall(['--antigravity']);
+    if (missingAgyInstall.error || missingAgyInstall.status !== 1 || !missingAgyInstall.stderr.includes('agy not found')) {
+      fail(`install fixture "--antigravity" must refuse clearly when agy is unavailable: ${missingAgyInstall.error ?? `exit ${missingAgyInstall.status}: ${missingAgyInstall.stdout.trim()} ${missingAgyInstall.stderr.trim()}`}`);
+    }
+
+    const developersJunieHome = path.join(installFixtureDirectory, 'developers-junie-home');
+    const developersCodexHome = path.join(installFixtureDirectory, 'developers-codex-home');
+    const developersAgyLogPath = path.join(installFixtureDirectory, 'developers-agy-install.log');
+    const developersInstall = runInstall(['--developers'], {
+      AGY_LOG: developersAgyLogPath,
+      CODEX_HOME: developersCodexHome,
+      JUNIE_HOME: developersJunieHome,
+      PATH: [agyStubDirectory, installToolsDirectory].join(path.delimiter),
+    });
+    if (developersInstall.error || developersInstall.status !== 0 ||
+        !fs.existsSync(path.join(developersJunieHome, 'extensions/github-ivanov-gv-agents/agents/.claude-plugin/plugin.json')) ||
+        !fs.existsSync(path.join(developersCodexHome, 'agents/compliance-reviewer.toml')) ||
+        !fs.existsSync(developersAgyLogPath) || !fs.readFileSync(developersAgyLogPath, 'utf8').startsWith('plugin\ninstall\n')) {
+      fail(`install fixture "--developers" must install Junie, Antigravity and Codex: ${developersInstall.error ?? `exit ${developersInstall.status}: ${developersInstall.stdout.trim()} ${developersInstall.stderr.trim()}`}`);
+    }
+
+    const codexOnlyHome = path.join(installFixtureDirectory, 'codex-only-home');
+    const codexOnlyInstall = runInstall(['--codex-agents'], {CODEX_HOME: codexOnlyHome});
+    if (codexOnlyInstall.error || codexOnlyInstall.status !== 0 || !fs.existsSync(path.join(codexOnlyHome, 'agents/compliance-reviewer.toml'))) {
+      fail(`install fixture "--codex-agents" must keep installing the Codex reviewer: ${codexOnlyInstall.error ?? `exit ${codexOnlyInstall.status}: ${codexOnlyInstall.stdout.trim()} ${codexOnlyInstall.stderr.trim()}`}`);
+    }
+  }
+
   const nestedModuleProject = path.join(installFixtureDirectory, 'nested-module-project');
   const nestedModulePath = path.join(nestedModuleProject, 'services/backend/go.mod');
   fs.mkdirSync(path.dirname(nestedModulePath), {recursive: true});
@@ -1706,8 +1835,22 @@ try {
   fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
   fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
   const agyStubPath = path.join(doctorDeveloperDirectory, 'agy');
-  fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
-  fs.chmodSync(agyStubPath, 0o755);
+  const antigravityListOutput = agentsVersion => [
+    'Installed plugins:',
+    ...(agentsVersion ? [
+      `- agents (enabled, ${agentsVersion})`,
+      '    Source:     claude-code',
+      '    Components: 18 skills, 1 hook',
+    ] : []),
+    '- ponytail (enabled, 5.3.3)',
+    '    Source:     antigravity',
+    '    Components: 6 skills',
+  ].join('\\n');
+  const writeAntigravityListStub = agentsVersion => {
+    fs.writeFileSync(agyStubPath, `#!/bin/sh\nprintf '%b\\n' '${antigravityListOutput(agentsVersion)}'\n`);
+    fs.chmodSync(agyStubPath, 0o755);
+  };
+  writeAntigravityListStub('2.14.0');
   const timeoutLogPath = path.join(doctorFixtureDirectory, 'timeout-args.log');
   const timeoutStubPath = path.join(doctorDeveloperDirectory, 'timeout');
   const timeoutExecutable = findExecutable('timeout');
@@ -1767,7 +1910,7 @@ try {
     }
     fs.writeFileSync(claudeInstalledPluginsPath, JSON.stringify({plugins: {'agents@ivanov-gv': [{version: '2.14.0'}]}}));
 
-    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- other-plugin (enabled, 1.0.0)\'\n');
+    writeAntigravityListStub('');
     const missingAntigravityRun = runDoctor(doctorDeveloperDirectory);
     if (missingAntigravityRun.error || missingAntigravityRun.status !== 0 ||
         !missingAntigravityRun.stdout.includes('skip plugin antigravity: not installed')) {
@@ -1790,8 +1933,7 @@ try {
         fail(`doctor Antigravity ${name} fixture must fail: ${antigravityRun.error ?? `exit ${antigravityRun.status}: ${antigravityRun.stdout.trim()} ${antigravityRun.stderr.trim()}`}`);
       }
     }
-    fs.writeFileSync(agyStubPath, '#!/bin/sh\nprintf \'%s\\n\' \'- agents (enabled, 2.14.0)\'\n');
-    fs.chmodSync(agyStubPath, 0o755);
+    writeAntigravityListStub('2.14.0');
 
     fs.writeFileSync(claudeInstalledPluginsPath, '{');
     const malformedClaudeRun = runDoctor(doctorDeveloperDirectory);
@@ -1832,11 +1974,24 @@ try {
     if (mismatchedVersionsRun.error || mismatchedVersionsRun.status !== 1 || !mismatchLine?.includes('junie=2.10.0')) {
       fail(`doctor version-mismatch fixture must name junie=2.10.0: ${mismatchedVersionsRun.error ?? `exit ${mismatchedVersionsRun.status}: ${mismatchedVersionsRun.stdout.trim()} ${mismatchedVersionsRun.stderr.trim()}`}`);
     }
+    if (!mismatchedVersionsRun.stdout.split('\n').includes('fix junie: ./install.sh --junie')) {
+      fail(`doctor version-mismatch fixture must print the exact Junie repair command: ${mismatchedVersionsRun.stdout.trim()}`);
+    }
 
     fs.writeFileSync(junieManifestPath, JSON.stringify({version: '2.14.0'}));
     const expectedVersionRun = runDoctor(doctorDeveloperDirectory, ['--expect', '2.15.0']);
     if (expectedVersionRun.error || expectedVersionRun.status !== 1 || !expectedVersionRun.stdout.includes('fail versions:') || !expectedVersionRun.stdout.includes('expected 2.15.0')) {
       fail(`doctor --expect fixture must reject 2.14.0: ${expectedVersionRun.error ?? `exit ${expectedVersionRun.status}: ${expectedVersionRun.stdout.trim()} ${expectedVersionRun.stderr.trim()}`}`);
+    }
+    for (const fixCommand of [
+      'fix claude: /plugin marketplace update ivanov-gv',
+      'fix codex: codex plugin marketplace upgrade, then ./install.sh --codex-agents if the reviewer changed',
+      'fix junie: ./install.sh --junie',
+      'fix antigravity: ./install.sh --antigravity',
+    ]) {
+      if (!expectedVersionRun.stdout.split('\n').includes(fixCommand)) {
+        fail(`doctor --expect fixture must print "${fixCommand}": ${expectedVersionRun.stdout.trim()}`);
+      }
     }
 
     const missingDeveloperCliRun = runDoctor('', [], {OPENCODE: path.join(doctorFixtureDirectory, 'missing-opencode')});
