@@ -1361,6 +1361,7 @@ fi
         ];
         const runRuleReview = (base, options = {}) => {
           fs.writeFileSync(startsFile, '');
+          const previousRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
           const environment = {
             ...process.env,
             AGENTS_LOG_DIR: logDirectory,
@@ -1381,8 +1382,9 @@ fi
             encoding: 'utf8',
             env: environment,
           });
-          const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
-          const runDirectory = runNames.length ? path.join(logDirectory, runNames[runNames.length - 1]) : '';
+          const newRunNames = fs.readdirSync(logDirectory)
+            .filter(name => name.startsWith('rule-review-') && !previousRunNames.has(name));
+          const runDirectory = newRunNames.length === 1 ? path.join(logDirectory, newRunNames[0]) : '';
           const startedReviewers = fs.readFileSync(startsFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).sort();
           return {result, runDirectory, startedReviewers};
         };
@@ -1391,6 +1393,7 @@ fi
         const stackNoteFile = path.join(ruleReviewFixtureDirectory, 'stack-note.txt');
         fs.writeFileSync(issueFile, 'ISSUE-MARKER only section 3 is in scope\n');
         fs.writeFileSync(stackNoteFile, 'STACK-MARKER branch 5c handles docs\n');
+        const previousContextRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
         const contextRun = spawnSync(ruleReviewScript, ['--issue', issueFile, '--stack-note', stackNoteFile, worktree, baseRef], {
           cwd: ruleReviewFixtureDirectory,
           encoding: 'utf8',
@@ -1399,8 +1402,9 @@ fi
             RULE_REVIEW_MODIFY_REVIEWER: '', RULE_REVIEW_NON_ARRAY_REVIEWER: '',
             RULE_REVIEW_STARTS: startsFile, RULE_REVIEW_WORKTREE: worktree},
         });
-        const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
-        const contextRunName = runNames.pop() ?? '';
+        const contextRunNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-') && !previousContextRunNames.has(name));
+        const contextRunName = contextRunNames.length === 1 ? contextRunNames[0] : '';
         const contextRunDirectory = path.join(logDirectory, contextRunName);
         const contextTaskPath = path.join(contextRunDirectory, 'project.task.txt');
         const contextTask = fs.existsSync(contextTaskPath) ? fs.readFileSync(contextTaskPath, 'utf8') : '';
@@ -1410,7 +1414,7 @@ fi
         const stackNoteCopy = fs.existsSync(stackNoteCopyPath) ? fs.readFileSync(stackNoteCopyPath, 'utf8') : '';
         if (contextRun.error || contextRun.status !== 0 || !contextTask.includes(issueCopyPath) || !contextTask.includes(stackNoteCopyPath) ||
             contextTask.includes('ISSUE-MARKER') || !issueCopy.includes('ISSUE-MARKER only section 3') ||
-            !stackNoteCopy.includes('STACK-MARKER branch 5c handles docs')) {
+            !stackNoteCopy.includes('STACK-MARKER branch 5c handles docs') || contextRunNames.length !== 1) {
           fail(`rule-review fixture "issue and stack note" must copy both into the run directory and name the paths in the reviewer task: ${contextRun.error ?? contextRun.stderr}\n${contextTask}`);
         }
         const missingIssueRun = spawnSync(ruleReviewScript, ['--issue', path.join(ruleReviewFixtureDirectory, 'no-such-issue.txt'), worktree, baseRef], {
@@ -1560,6 +1564,54 @@ fi
         const commitRun = runRuleReview(baseRef, {commitReviewer: 'project'});
         if (commitRun.result.error || commitRun.result.status !== 3 || !commitRun.result.stderr.includes('RR-1')) {
           fail(`rule-review fixture "reviewer commit" must warn and exit 3 when Junie commits: ${commitRun.result.error ?? commitRun.result.stderr}`);
+        }
+
+        const previousConcurrentRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
+        const concurrentEnvironment = {
+          ...process.env,
+          AGENTS_LOG_DIR: logDirectory,
+          PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+          REVIEWER_LIMIT: '',
+          RULE_REVIEW_COMMIT_REVIEWER: '',
+          RULE_REVIEW_INVALID_REVIEWER: '',
+          RULE_REVIEW_MISSING_REVIEWER: '',
+          RULE_REVIEW_MODIFY_REVIEWER: '',
+          RULE_REVIEW_NON_ARRAY_REVIEWER: '',
+          RULE_REVIEW_STARTS: startsFile,
+          RULE_REVIEW_WORKTREE: worktree,
+        };
+        const concurrentRunPromises = Array.from({length: 6}, () => new Promise(resolve => {
+          const child = spawn(ruleReviewScript, [worktree, baseRef], {
+            cwd: ruleReviewFixtureDirectory,
+            env: concurrentEnvironment,
+            stdio: ['ignore', 'ignore', 'pipe'],
+          });
+          let stderr = '';
+          child.stderr.setEncoding('utf8');
+          child.stderr.on('data', chunk => { stderr += chunk; });
+          child.on('error', error => resolve({error, status: null, stderr}));
+          child.on('close', status => resolve({status, stderr}));
+        }));
+        const concurrentRunResults = await Promise.all(concurrentRunPromises);
+        const concurrentRunNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-') && !previousConcurrentRunNames.has(name));
+        const concurrentRunDirectories = concurrentRunNames.map(name => path.join(logDirectory, name));
+        const missingFindingsDirectory = concurrentRunDirectories.find(runDirectory => {
+          const findingsPath = path.join(runDirectory, 'findings.json');
+          return !fs.existsSync(findingsPath);
+        });
+        if (concurrentRunNames.length !== 6 || missingFindingsDirectory) {
+          fail(
+            `rule-review fixture "concurrent runs" must create six distinct run folders with their own findings.json ` +
+            `(found ${concurrentRunNames.length}${missingFindingsDirectory ? `; missing findings in ${missingFindingsDirectory}` : ''})`,
+          );
+        }
+        const failedConcurrentRun = concurrentRunResults.find(result => result.error || result.status !== 0);
+        if (failedConcurrentRun) {
+          fail(
+            `rule-review fixture "concurrent runs" must exit 0 for all six runs: ` +
+            `${failedConcurrentRun.error ?? `exit ${failedConcurrentRun.status}: ${failedConcurrentRun.stderr}`}`,
+          );
         }
       }
     }
