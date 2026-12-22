@@ -12,9 +12,9 @@ these rules:
 
 ## Which developer
 
-1. Run `scripts/dev-availability.sh` before sessions/long steps. Default timeout: 45s;
-  set `DEV_AVAILABILITY_TIMEOUT` to override. `--models` replaces defaults (unique, in order, max 4 parallel);
-  output: call status and redacted `agy` usage.
+1. Run `scripts/dev-availability.sh` before sessions/long steps. `--models` replaces defaults (unique, in order, max 4
+   parallel); a probe may take 45 s (`DEV_AVAILABILITY_TIMEOUT` overrides). Output: call status and redacted `agy`
+   usage.
 2. Follow the user's or project's developer and model preferences, including any provider-diversity rule. Otherwise,
    choose from the availability result and `scripts/scoreboard.sh summary`, not a ranking prescribed by this skill.
 3. Record every step with `scripts/scoreboard.sh add`, including repository, issue/step, lead harness, developer tool,
