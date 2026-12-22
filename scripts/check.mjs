@@ -1361,6 +1361,9 @@ fi
         ];
         const runRuleReview = (base, options = {}) => {
           fs.writeFileSync(startsFile, '');
+          const previousReviewRunDirectoryNames = fs.readdirSync(logDirectory)
+            .filter(name => name.startsWith('rule-review-'));
+          const previousRunNames = new Set(previousReviewRunDirectoryNames);
           const environment = {
             ...process.env,
             AGENTS_LOG_DIR: logDirectory,
@@ -1381,8 +1384,9 @@ fi
             encoding: 'utf8',
             env: environment,
           });
-          const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
-          const runDirectory = runNames.length ? path.join(logDirectory, runNames[runNames.length - 1]) : '';
+          const newRunNames = fs.readdirSync(logDirectory)
+            .filter(name => name.startsWith('rule-review-') && !previousRunNames.has(name));
+          const runDirectory = newRunNames.length === 1 ? path.join(logDirectory, newRunNames[0]) : '';
           const startedReviewers = fs.readFileSync(startsFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).sort();
           return {result, runDirectory, startedReviewers};
         };
@@ -1391,6 +1395,9 @@ fi
         const stackNoteFile = path.join(ruleReviewFixtureDirectory, 'stack-note.txt');
         fs.writeFileSync(issueFile, 'ISSUE-MARKER only section 3 is in scope\n');
         fs.writeFileSync(stackNoteFile, 'STACK-MARKER branch 5c handles docs\n');
+        const previousContextRunDirectoryNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-'));
+        const previousContextRunNames = new Set(previousContextRunDirectoryNames);
         const contextRun = spawnSync(ruleReviewScript, ['--issue', issueFile, '--stack-note', stackNoteFile, worktree, baseRef], {
           cwd: ruleReviewFixtureDirectory,
           encoding: 'utf8',
@@ -1399,8 +1406,9 @@ fi
             RULE_REVIEW_MODIFY_REVIEWER: '', RULE_REVIEW_NON_ARRAY_REVIEWER: '',
             RULE_REVIEW_STARTS: startsFile, RULE_REVIEW_WORKTREE: worktree},
         });
-        const runNames = fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')).sort();
-        const contextRunName = runNames.pop() ?? '';
+        const contextRunNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-') && !previousContextRunNames.has(name));
+        const contextRunName = contextRunNames.length === 1 ? contextRunNames[0] : '';
         const contextRunDirectory = path.join(logDirectory, contextRunName);
         const contextTaskPath = path.join(contextRunDirectory, 'project.task.txt');
         const contextTask = fs.existsSync(contextTaskPath) ? fs.readFileSync(contextTaskPath, 'utf8') : '';
@@ -1410,7 +1418,7 @@ fi
         const stackNoteCopy = fs.existsSync(stackNoteCopyPath) ? fs.readFileSync(stackNoteCopyPath, 'utf8') : '';
         if (contextRun.error || contextRun.status !== 0 || !contextTask.includes(issueCopyPath) || !contextTask.includes(stackNoteCopyPath) ||
             contextTask.includes('ISSUE-MARKER') || !issueCopy.includes('ISSUE-MARKER only section 3') ||
-            !stackNoteCopy.includes('STACK-MARKER branch 5c handles docs')) {
+            !stackNoteCopy.includes('STACK-MARKER branch 5c handles docs') || contextRunNames.length !== 1) {
           fail(`rule-review fixture "issue and stack note" must copy both into the run directory and name the paths in the reviewer task: ${contextRun.error ?? contextRun.stderr}\n${contextTask}`);
         }
         const missingIssueRun = spawnSync(ruleReviewScript, ['--issue', path.join(ruleReviewFixtureDirectory, 'no-such-issue.txt'), worktree, baseRef], {
@@ -1560,6 +1568,56 @@ fi
         const commitRun = runRuleReview(baseRef, {commitReviewer: 'project'});
         if (commitRun.result.error || commitRun.result.status !== 3 || !commitRun.result.stderr.includes('RR-1')) {
           fail(`rule-review fixture "reviewer commit" must warn and exit 3 when Junie commits: ${commitRun.result.error ?? commitRun.result.stderr}`);
+        }
+
+        const previousConcurrentRunDirectoryNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-'));
+        const previousConcurrentRunNames = new Set(previousConcurrentRunDirectoryNames);
+        const concurrentEnvironment = {
+          ...process.env,
+          AGENTS_LOG_DIR: logDirectory,
+          PATH: `${binDirectory}${path.delimiter}${process.env.PATH ?? ''}`,
+          REVIEWER_LIMIT: '',
+          RULE_REVIEW_COMMIT_REVIEWER: '',
+          RULE_REVIEW_INVALID_REVIEWER: '',
+          RULE_REVIEW_MISSING_REVIEWER: '',
+          RULE_REVIEW_MODIFY_REVIEWER: '',
+          RULE_REVIEW_NON_ARRAY_REVIEWER: '',
+          RULE_REVIEW_STARTS: startsFile,
+          RULE_REVIEW_WORKTREE: worktree,
+        };
+        const concurrentRunPromises = Array.from({length: 6}, () => new Promise(resolve => {
+          const child = spawn(ruleReviewScript, [worktree, baseRef], {
+            cwd: ruleReviewFixtureDirectory,
+            env: concurrentEnvironment,
+            stdio: ['ignore', 'ignore', 'pipe'],
+          });
+          let stderr = '';
+          child.stderr.setEncoding('utf8');
+          child.stderr.on('data', chunk => { stderr += chunk; });
+          child.on('error', error => resolve({error, status: null, stderr}));
+          child.on('close', status => resolve({status, stderr}));
+        }));
+        const concurrentRunResults = await Promise.all(concurrentRunPromises);
+        const concurrentRunNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-') && !previousConcurrentRunNames.has(name));
+        const concurrentRunDirectories = concurrentRunNames.map(name => path.join(logDirectory, name));
+        const missingFindingsDirectory = concurrentRunDirectories.find(runDirectory => {
+          const findingsPath = path.join(runDirectory, 'findings.json');
+          return !fs.existsSync(findingsPath);
+        });
+        if (concurrentRunNames.length !== 6 || missingFindingsDirectory) {
+          fail(
+            `rule-review fixture "concurrent runs" must create six distinct run folders with their own findings.json ` +
+            `(found ${concurrentRunNames.length}${missingFindingsDirectory ? `; missing findings in ${missingFindingsDirectory}` : ''})`,
+          );
+        }
+        const failedConcurrentRun = concurrentRunResults.find(result => result.error || result.status !== 0);
+        if (failedConcurrentRun) {
+          fail(
+            `rule-review fixture "concurrent runs" must exit 0 for all six runs: ` +
+            `${failedConcurrentRun.error ?? `exit ${failedConcurrentRun.status}: ${failedConcurrentRun.stderr}`}`,
+          );
         }
       }
     }
@@ -3126,8 +3184,14 @@ model=
 while ((\$#)); do
   if [[ "\$1" == --model && \$# -gt 1 ]]; then model=\$2; shift 2; else shift; fi
 done
+if [[ -n "\${PROBE_DIRECTORIES_FILE:-}" ]]; then
+  probe_working_directory_contents=\$(find . -mindepth 1 -maxdepth 1 -print -quit)
+  if [[ -z \$probe_working_directory_contents ]]; then probe_directory_state=empty; else probe_directory_state=not-empty; fi
+  printf '%s\\t%s\\n' "\$PWD" "\$probe_directory_state" >> "\$PROBE_DIRECTORIES_FILE"
+fi
+if [[ "\${PROBE_DELAY:-}" == "\$model" ]]; then sleep "\${PROBE_DELAY_SECONDS:-2}"; fi
 if [[ \"\${PROBE_HANG:-}\" == \"\$model\" ]]; then
-  (trap '' TERM; sleep 19) &
+  (trap '' TERM; sleep 5) &
   trap '' TERM
   wait
 fi
@@ -3177,16 +3241,34 @@ printf '%s\\n' "\$response"
     PROBE_RESPONSE_opencode_large: 'request too large',
     PROBE_RESPONSE_opencode_missing: 'Model unavailable',
     PROBE_RESPONSE_claude_auth: 'Login expired',
-    PROBE_RESPONSE_codex_error: 'Initial diagnostic\nAPI_KEY=fixture-secret\n  final diagnostic from Kilo  \n',
+    PROBE_RESPONSE_codex_error: 'Initial diagnostic\nAPI_KEY=fixture-secret\n  \u001b[38;5;247mfinal diagnostic from Kilo\u001b[0m  \n',
     PROBE_RESPONSE_opencode_openrouter: 'This request requires more credits. You requested up to 32,000 tokens but can only afford 1,982 to increase.',
     PROBE_RESPONSE_opencode_payment: 'Payment required: Kilo Gateway credits are empty.',
     PROBE_RESPONSE_junie_login: 'Please log in to continue',
     PROBE_RESPONSE_junie_ok: 'CLI progress\nOK\nprobe finished',
+    PROBE_RESPONSE_junie_colour: [
+      'Junie 26.11.4 (4231.3) (pid=2730766): log file: /home/user/.junie/logs/log-2026-12-22_164652-pid-2730766.log',
+      'Authenticated successfully',
+      '! Running: true',
+      '\u001b[38;5;247mThe command completed successfully with no output.\u001b[0m',
+      '● TASK RESULT',
+      '\u001b[38;5;247mOK\u001b[0m',
+      '\u001b[38;5;247m### Changes\u001b[0m',
+    ].join('\n'),
+    PROBE_RESPONSE_junie_cursor: '\u001b[?25lOK \u001b[?25h',
+    PROBE_RESPONSE_junie_title: '\u001b]0;title\u0007 OK',
+    PROBE_RESPONSE_junie_title_st: '\u001b]0;title\u001b\\ OK',
   };
-  const availabilityModels = 'agy/credits opencode/large opencode/missing claude/auth codex/error opencode/openrouter opencode/payment junie/login unknown/model junie/ok opencode/large';
+  const availabilityProbeDirectoriesPath = path.join(developerSubagentsFixtureDirectory, 'availability-probe-directories.txt');
+  const availabilityModels = 'agy/credits opencode/large opencode/missing claude/auth codex/error opencode/openrouter opencode/payment junie/login unknown/model junie/ok junie/colour junie/cursor junie/title junie/title-st opencode/large';
   const availabilityResult = spawnSync('bash', [availabilityScript, '--models', availabilityModels], {
     encoding: 'utf8',
-    env: availabilityEnvironment,
+    env: {
+      ...availabilityEnvironment,
+      DEV_AVAILABILITY_TIMEOUT: '3',
+      PROBE_DIRECTORIES_FILE: availabilityProbeDirectoriesPath,
+      TMPDIR: developerSubagentsFixtureDirectory,
+    },
     timeout: 20000,
   });
   if (availabilityResult.error || availabilityResult.status !== 0) {
@@ -3203,6 +3285,10 @@ printf '%s\\n' "\$response"
       'junie/login auth',
       'unknown/model unavailable',
       'junie/ok available',
+      'junie/colour available',
+      'junie/cursor available',
+      'junie/title available',
+      'junie/title-st available',
     ];
     const availabilityLines = availabilityResult.stdout.split('\n');
     const actualAvailabilityLines = availabilityLines.filter(line => line.includes('/') && !line.startsWith('agy usage:'));
@@ -3215,6 +3301,31 @@ printf '%s\\n' "\$response"
         availabilityResult.stdout.includes('fixture-secret')) {
       fail(`dev-availability must print every usage line without exposing tokens or keys: ${availabilityResult.stdout.trim()}`);
     }
+    const availabilityProbeDirectoryContents = fs.readFileSync(availabilityProbeDirectoriesPath, 'utf8');
+    const availabilityProbeDirectoryLines = availabilityProbeDirectoryContents.trim().split('\n');
+    const availabilityProbeDirectoryRecords = availabilityProbeDirectoryLines.map(record => record.split('\t'));
+    const availabilityProbeDirectories = availabilityProbeDirectoryRecords.map(([directory]) => directory);
+    const availabilityProbeTemporaryDirectories = new Set(availabilityProbeDirectories.map(directory => path.dirname(directory)));
+    if (availabilityProbeDirectories.length !== 13 || new Set(availabilityProbeDirectories).size !== availabilityProbeDirectories.length ||
+        availabilityProbeDirectoryRecords.some(([directory, state]) => directory === process.cwd() || state !== 'empty' ||
+          !path.basename(directory).startsWith('probe-')) ||
+        availabilityProbeTemporaryDirectories.size !== 1 ||
+        path.dirname([...availabilityProbeTemporaryDirectories][0]) !== developerSubagentsFixtureDirectory ||
+        !path.basename([...availabilityProbeTemporaryDirectories][0]).startsWith('dev-availability.')) {
+      fail(`dev-availability probes must each start in a distinct empty folder inside their temporary directory: ${availabilityProbeDirectoryRecords.map(record => record.join('\t')).join(' | ')}`);
+    }
+  }
+  const relativeTemporaryDirectory = path.join(developerSubagentsFixtureDirectory, 'relative-tmp');
+  fs.mkdirSync(relativeTemporaryDirectory);
+  const relativeTemporaryDirectoryResult = spawnSync('bash', [availabilityScript, '--models', 'junie/ok'], {
+    cwd: developerSubagentsFixtureDirectory,
+    encoding: 'utf8',
+    env: {...availabilityEnvironment, TMPDIR: 'relative-tmp'},
+    timeout: 10000,
+  });
+  if (relativeTemporaryDirectoryResult.error || relativeTemporaryDirectoryResult.status !== 0 ||
+      !relativeTemporaryDirectoryResult.stdout.includes('junie/ok available')) {
+    fail(`dev-availability must resolve a relative TMPDIR before entering probe directories: ${relativeTemporaryDirectoryResult.error ?? `exit ${relativeTemporaryDirectoryResult.status}: ${relativeTemporaryDirectoryResult.stdout.trim()} ${relativeTemporaryDirectoryResult.stderr.trim()}`}`);
   }
   const invalidModelOptionResult = spawnSync('bash', [availabilityScript, '--models', '--other-option'], {
     encoding: 'utf8',
@@ -3257,14 +3368,42 @@ printf '%s\\n' "\$response"
   const hangingProbeStartedAt = Date.now();
   const hangingProbeResult = spawnSync('bash', [availabilityScript, '--models', 'junie/hang junie/ok'], {
     encoding: 'utf8',
-    env: {...availabilityEnvironment, PROBE_HANG: 'hang'},
-    timeout: 20000,
+    env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: '1', PROBE_HANG: 'hang'},
+    timeout: 8000,
   });
   const hangingProbeDuration = Date.now() - hangingProbeStartedAt;
-  if (hangingProbeResult.error || hangingProbeResult.status !== 0 || hangingProbeDuration >= 18500 ||
+  if (hangingProbeResult.error || hangingProbeResult.status !== 0 || hangingProbeDuration >= 5000 ||
       !hangingProbeResult.stdout.includes('junie/hang error probe exited ') ||
       !hangingProbeResult.stdout.includes('junie/ok available')) {
-    fail(`dev-availability must kill a TERM-ignoring probe and its child within 18.5 seconds: ${hangingProbeResult.error ?? `took ${hangingProbeDuration}ms, exit ${hangingProbeResult.status}: ${hangingProbeResult.stdout.trim()} ${hangingProbeResult.stderr.trim()}`}`);
+    fail(`dev-availability must kill a TERM-ignoring probe and its child within 5 seconds: ${hangingProbeResult.error ?? `took ${hangingProbeDuration}ms, exit ${hangingProbeResult.status}: ${hangingProbeResult.stdout.trim()} ${hangingProbeResult.stderr.trim()}`}`);
+  }
+  const shortTimeoutResult = spawnSync('bash', [availabilityScript, '--models', 'junie/slow'], {
+    encoding: 'utf8',
+    env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: '1', PROBE_DELAY: 'slow', PROBE_DELAY_SECONDS: '2'},
+    timeout: 6000,
+  });
+  if (shortTimeoutResult.error || shortTimeoutResult.status !== 1 ||
+      !shortTimeoutResult.stdout.includes('junie/slow error probe exited 124 without a response')) {
+    fail(`dev-availability must time out a probe beyond DEV_AVAILABILITY_TIMEOUT: ${shortTimeoutResult.error ?? `exit ${shortTimeoutResult.status}: ${shortTimeoutResult.stdout.trim()} ${shortTimeoutResult.stderr.trim()}`}`);
+  }
+  const longTimeoutResult = spawnSync('bash', [availabilityScript, '--models', 'junie/slow'], {
+    encoding: 'utf8',
+    env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: '5', PROBE_DELAY: 'slow', PROBE_DELAY_SECONDS: '2'},
+    timeout: 8000,
+  });
+  if (longTimeoutResult.error || longTimeoutResult.status !== 0 || !longTimeoutResult.stdout.includes('junie/slow available')) {
+    fail(`dev-availability must allow a probe to finish within DEV_AVAILABILITY_TIMEOUT: ${longTimeoutResult.error ?? `exit ${longTimeoutResult.status}: ${longTimeoutResult.stdout.trim()} ${longTimeoutResult.stderr.trim()}`}`);
+  }
+  for (const invalidTimeout of ['0', 'abc']) {
+    const invalidTimeoutResult = spawnSync('bash', [availabilityScript, '--models', 'junie/ok'], {
+      encoding: 'utf8',
+      env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: invalidTimeout},
+      timeout: 5000,
+    });
+    if (invalidTimeoutResult.error || invalidTimeoutResult.status !== 2 ||
+        invalidTimeoutResult.stderr.trim() !== 'dev-availability.sh: DEV_AVAILABILITY_TIMEOUT must be a positive integer') {
+      fail(`dev-availability must reject invalid DEV_AVAILABILITY_TIMEOUT ${invalidTimeout}: ${invalidTimeoutResult.error ?? `exit ${invalidTimeoutResult.status}: ${invalidTimeoutResult.stderr.trim()}`}`);
+    }
   }
   const hangingUsageStartedAt = Date.now();
   const hangingUsageResult = spawnSync('bash', [availabilityScript], {

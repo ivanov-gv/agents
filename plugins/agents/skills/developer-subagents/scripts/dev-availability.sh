@@ -2,7 +2,7 @@
 set -euo pipefail
 
 probe_prompt='Reply with the single word OK'
-probe_timeout=15
+probe_timeout=${DEV_AVAILABILITY_TIMEOUT-45}
 models='junie/junie-lite agy/gemini-4-carbon-medium'
 available_count=0
 
@@ -10,6 +10,8 @@ error() {
   printf 'dev-availability.sh: %s\n' "$1" >&2
   exit "${2:-2}"
 }
+
+[[ $probe_timeout =~ ^0*[1-9][0-9]*$ ]] || error 'DEV_AVAILABILITY_TIMEOUT must be a positive integer'
 
 redact() {
   printf '%s' "$1" | sed -E \
@@ -32,7 +34,7 @@ classify() {
     printf auth
   elif [[ $lower_output =~ (model[[:space:]]+(unavailable|not[[:space:]]+found|not[[:space:]]+offered)|unavailable[[:space:]]+model|model[[:space:]]+does[[:space:]]+not[[:space:]]+exist) ]]; then
     printf unavailable
-  elif ((status == 0)) && [[ $output =~ (^|$'\n')OK($|$'\n') ]]; then
+  elif ((status == 0)) && [[ $output =~ (^|$'\n')[[:blank:]]*OK[[:blank:]]*($|$'\n') ]]; then
     printf available
   else
     local line last_nonempty_line=
@@ -79,7 +81,10 @@ probe() {
       ;;
   esac
   if timeout -k 2 "${probe_timeout}s" "${probe_command[@]}" </dev/null >"$output_file" 2>&1; then status=0; else status=$?; fi
-  output=$(<"$output_file")
+  output=$(LC_ALL=C sed -E \
+    -e $'s#\x1B\\[[0-?]*[ -/]*[@-~]##g' \
+    -e $'s#\x1B][^\x07]*(\x07|\x1B\\\\)##g' \
+    "$output_file")
   result=$(classify "$output" "$status")
   printf '%s/%s %s\n' "$tool" "$model" "$result"
   [[ $result == available ]]
@@ -114,6 +119,7 @@ for model_spec in "${model_specs[@]}"; do
 done
 
 temporary_directory=$(mktemp -d "${TMPDIR:-/tmp}/dev-availability.XXXXXX") || error 'cannot create temporary directory' 1
+temporary_directory=$(cd "$temporary_directory" && pwd) || error 'cannot resolve temporary directory' 1
 trap 'rm -rf -- "$temporary_directory"' EXIT
 if command -v agy >/dev/null 2>&1; then
   usage_output_file=$temporary_directory/agy-usage.out
@@ -130,8 +136,10 @@ probe_result_files=()
 for probe_index in "${!probe_tools[@]}"; do
   result_file=$temporary_directory/result-$probe_index
   output_file=$temporary_directory/output-$probe_index
+  probe_directory=$temporary_directory/probe-$probe_index
+  mkdir "$probe_directory" || error 'cannot create probe directory' 1
   probe_result_files+=("$result_file")
-  (trap - EXIT; probe "${probe_tools[$probe_index]}" "${probe_models[$probe_index]}" "$output_file") >"$result_file" &
+  (trap - EXIT; cd "$probe_directory" || error 'cannot enter probe directory' 1; probe "${probe_tools[$probe_index]}" "${probe_models[$probe_index]}" "$output_file") >"$result_file" &
   probe_pids+=("$!")
   if ((${#probe_pids[@]} == 4)); then
     for probe_pid in "${probe_pids[@]}"; do

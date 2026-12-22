@@ -79,16 +79,10 @@ fi
 log_root=$(cd "$log_root" && pwd) || exit 1
 
 timestamp=$(date '+%Y%m%d-%H%M%S') || exit 1
-run_directory="$log_root/rule-review-$timestamp"
-suffix=0
-while ! mkdir "$run_directory" 2>/dev/null; do
-  if [ ! -d "$run_directory" ]; then
-    printf 'Cannot create run directory: %s\n' "$run_directory" >&2
-    exit 1
-  fi
-  suffix=$((suffix + 1))
-  run_directory="$log_root/rule-review-$timestamp-$suffix"
-done
+if ! run_directory=$(mktemp -d "$log_root/rule-review-$timestamp-XXXXXX"); then
+  printf 'Cannot create run directory: %s\n' "$log_root/rule-review-$timestamp-XXXXXX" >&2
+  exit 1
+fi
 
 record_worktree_state() {
   state_suffix=$1
