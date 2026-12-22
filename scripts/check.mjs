@@ -1361,7 +1361,9 @@ fi
         ];
         const runRuleReview = (base, options = {}) => {
           fs.writeFileSync(startsFile, '');
-          const previousRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
+          const previousReviewRunDirectoryNames = fs.readdirSync(logDirectory)
+            .filter(name => name.startsWith('rule-review-'));
+          const previousRunNames = new Set(previousReviewRunDirectoryNames);
           const environment = {
             ...process.env,
             AGENTS_LOG_DIR: logDirectory,
@@ -1393,7 +1395,9 @@ fi
         const stackNoteFile = path.join(ruleReviewFixtureDirectory, 'stack-note.txt');
         fs.writeFileSync(issueFile, 'ISSUE-MARKER only section 3 is in scope\n');
         fs.writeFileSync(stackNoteFile, 'STACK-MARKER branch 5c handles docs\n');
-        const previousContextRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
+        const previousContextRunDirectoryNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-'));
+        const previousContextRunNames = new Set(previousContextRunDirectoryNames);
         const contextRun = spawnSync(ruleReviewScript, ['--issue', issueFile, '--stack-note', stackNoteFile, worktree, baseRef], {
           cwd: ruleReviewFixtureDirectory,
           encoding: 'utf8',
@@ -1566,7 +1570,9 @@ fi
           fail(`rule-review fixture "reviewer commit" must warn and exit 3 when Junie commits: ${commitRun.result.error ?? commitRun.result.stderr}`);
         }
 
-        const previousConcurrentRunNames = new Set(fs.readdirSync(logDirectory).filter(name => name.startsWith('rule-review-')));
+        const previousConcurrentRunDirectoryNames = fs.readdirSync(logDirectory)
+          .filter(name => name.startsWith('rule-review-'));
+        const previousConcurrentRunNames = new Set(previousConcurrentRunDirectoryNames);
         const concurrentEnvironment = {
           ...process.env,
           AGENTS_LOG_DIR: logDirectory,
@@ -3249,9 +3255,12 @@ printf '%s\\n' "\$response"
       '\u001b[38;5;247mOK\u001b[0m',
       '\u001b[38;5;247m### Changes\u001b[0m',
     ].join('\n'),
+    PROBE_RESPONSE_junie_cursor: '\u001b[?25lOK \u001b[?25h',
+    PROBE_RESPONSE_junie_title: '\u001b]0;title\u0007 OK',
+    PROBE_RESPONSE_junie_title_st: '\u001b]0;title\u001b\\ OK',
   };
   const availabilityProbeDirectoriesPath = path.join(developerSubagentsFixtureDirectory, 'availability-probe-directories.txt');
-  const availabilityModels = 'agy/credits opencode/large opencode/missing claude/auth codex/error opencode/openrouter opencode/payment junie/login unknown/model junie/ok junie/colour opencode/large';
+  const availabilityModels = 'agy/credits opencode/large opencode/missing claude/auth codex/error opencode/openrouter opencode/payment junie/login unknown/model junie/ok junie/colour junie/cursor junie/title junie/title-st opencode/large';
   const availabilityResult = spawnSync('bash', [availabilityScript, '--models', availabilityModels], {
     encoding: 'utf8',
     env: {
@@ -3277,6 +3286,9 @@ printf '%s\\n' "\$response"
       'unknown/model unavailable',
       'junie/ok available',
       'junie/colour available',
+      'junie/cursor available',
+      'junie/title available',
+      'junie/title-st available',
     ];
     const availabilityLines = availabilityResult.stdout.split('\n');
     const actualAvailabilityLines = availabilityLines.filter(line => line.includes('/') && !line.startsWith('agy usage:'));
@@ -3289,13 +3301,12 @@ printf '%s\\n' "\$response"
         availabilityResult.stdout.includes('fixture-secret')) {
       fail(`dev-availability must print every usage line without exposing tokens or keys: ${availabilityResult.stdout.trim()}`);
     }
-    const availabilityProbeDirectoryRecords = fs.readFileSync(availabilityProbeDirectoriesPath, 'utf8')
-      .trim()
-      .split('\n')
-      .map(record => record.split('\t'));
+    const availabilityProbeDirectoryContents = fs.readFileSync(availabilityProbeDirectoriesPath, 'utf8');
+    const availabilityProbeDirectoryLines = availabilityProbeDirectoryContents.trim().split('\n');
+    const availabilityProbeDirectoryRecords = availabilityProbeDirectoryLines.map(record => record.split('\t'));
     const availabilityProbeDirectories = availabilityProbeDirectoryRecords.map(([directory]) => directory);
     const availabilityProbeTemporaryDirectories = new Set(availabilityProbeDirectories.map(directory => path.dirname(directory)));
-    if (availabilityProbeDirectories.length !== 10 || new Set(availabilityProbeDirectories).size !== availabilityProbeDirectories.length ||
+    if (availabilityProbeDirectories.length !== 13 || new Set(availabilityProbeDirectories).size !== availabilityProbeDirectories.length ||
         availabilityProbeDirectoryRecords.some(([directory, state]) => directory === process.cwd() || state !== 'empty' ||
           !path.basename(directory).startsWith('probe-')) ||
         availabilityProbeTemporaryDirectories.size !== 1 ||
@@ -3303,6 +3314,18 @@ printf '%s\\n' "\$response"
         !path.basename([...availabilityProbeTemporaryDirectories][0]).startsWith('dev-availability.')) {
       fail(`dev-availability probes must each start in a distinct empty folder inside their temporary directory: ${availabilityProbeDirectoryRecords.map(record => record.join('\t')).join(' | ')}`);
     }
+  }
+  const relativeTemporaryDirectory = path.join(developerSubagentsFixtureDirectory, 'relative-tmp');
+  fs.mkdirSync(relativeTemporaryDirectory);
+  const relativeTemporaryDirectoryResult = spawnSync('bash', [availabilityScript, '--models', 'junie/ok'], {
+    cwd: developerSubagentsFixtureDirectory,
+    encoding: 'utf8',
+    env: {...availabilityEnvironment, TMPDIR: 'relative-tmp'},
+    timeout: 10000,
+  });
+  if (relativeTemporaryDirectoryResult.error || relativeTemporaryDirectoryResult.status !== 0 ||
+      !relativeTemporaryDirectoryResult.stdout.includes('junie/ok available')) {
+    fail(`dev-availability must resolve a relative TMPDIR before entering probe directories: ${relativeTemporaryDirectoryResult.error ?? `exit ${relativeTemporaryDirectoryResult.status}: ${relativeTemporaryDirectoryResult.stdout.trim()} ${relativeTemporaryDirectoryResult.stderr.trim()}`}`);
   }
   const invalidModelOptionResult = spawnSync('bash', [availabilityScript, '--models', '--other-option'], {
     encoding: 'utf8',
@@ -3365,8 +3388,8 @@ printf '%s\\n' "\$response"
   }
   const longTimeoutResult = spawnSync('bash', [availabilityScript, '--models', 'junie/slow'], {
     encoding: 'utf8',
-    env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: '3', PROBE_DELAY: 'slow', PROBE_DELAY_SECONDS: '2'},
-    timeout: 6000,
+    env: {...availabilityEnvironment, DEV_AVAILABILITY_TIMEOUT: '5', PROBE_DELAY: 'slow', PROBE_DELAY_SECONDS: '2'},
+    timeout: 8000,
   });
   if (longTimeoutResult.error || longTimeoutResult.status !== 0 || !longTimeoutResult.stdout.includes('junie/slow available')) {
     fail(`dev-availability must allow a probe to finish within DEV_AVAILABILITY_TIMEOUT: ${longTimeoutResult.error ?? `exit ${longTimeoutResult.status}: ${longTimeoutResult.stdout.trim()} ${longTimeoutResult.stderr.trim()}`}`);

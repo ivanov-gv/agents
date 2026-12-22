@@ -34,7 +34,7 @@ classify() {
     printf auth
   elif [[ $lower_output =~ (model[[:space:]]+(unavailable|not[[:space:]]+found|not[[:space:]]+offered)|unavailable[[:space:]]+model|model[[:space:]]+does[[:space:]]+not[[:space:]]+exist) ]]; then
     printf unavailable
-  elif ((status == 0)) && [[ $output =~ (^|$'\n')OK($|$'\n') ]]; then
+  elif ((status == 0)) && [[ $output =~ (^|$'\n')[[:blank:]]*OK[[:blank:]]*($|$'\n') ]]; then
     printf available
   else
     local line last_nonempty_line=
@@ -81,7 +81,10 @@ probe() {
       ;;
   esac
   if timeout -k 2 "${probe_timeout}s" "${probe_command[@]}" </dev/null >"$output_file" 2>&1; then status=0; else status=$?; fi
-  output=$(sed -E $'s/\x1B\\[[0-9;]*[[:alpha:]]//g' "$output_file")
+  output=$(LC_ALL=C sed -E \
+    -e $'s#\x1B\\[[0-?]*[ -/]*[@-~]##g' \
+    -e $'s#\x1B][^\x07]*(\x07|\x1B\\\\)##g' \
+    "$output_file")
   result=$(classify "$output" "$status")
   printf '%s/%s %s\n' "$tool" "$model" "$result"
   [[ $result == available ]]
